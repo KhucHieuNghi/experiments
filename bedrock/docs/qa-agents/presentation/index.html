@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>QA-Agents Technical Architecture</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/theme/white.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<!-- SLIDE 1: Title -->
+<section id="title" class="section-divider">
+  <div class="brand-bar"></div>
+  <p class="phase-tag">Engineering &bull; Technical Proposal</p>
+  <h1 style="font-size:36pt; margin-bottom:8px;">QA-Agents</h1>
+  <p class="text-xl" style="color:var(--primary-color);">Shared Verification Context trên AWS Bedrock</p>
+  <p class="text-muted mt-2" style="font-size:13pt;">Tháng 7, 2026 &bull; Kiến trúc kỹ thuật nội bộ</p>
+</section>
+
+<!-- SLIDE 2: Prerequisites / Agreements -->
+<section id="prerequisites">
+  <div class="brand-bar"></div>
+  <h2>Prerequisite <span class="text-muted" style="font-size:14pt;">thống nhất trước khi bắt đầu</span></h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:12px;">
+    <div class="card" style="border-left:3px solid var(--primary-color);">
+      <p style="font-size:18pt;"><i class="fa-solid fa-wrench" style="color:var(--primary-color)"></i> <strong>Engineer Driven</strong></p>
+      <p style="font-size:13pt; color:var(--text-light);">Engineering là nơi ra quyết định kỹ thuật. Proposal này được viết bởi engineer, cho engineer.</p>
+    </div>
+    <div class="card" style="border-left:3px solid var(--secondary-color);">
+      <p style="font-size:18pt;"><i class="fa-solid fa-comments" style="color:var(--secondary-color)"></i> <strong>RFC Proposal</strong></p>
+      <p style="font-size:13pt; color:var(--text-light);">Đây là <em>Request for Comments</em> — bản đề xuất mở để thảo luận, phản biện và cải thiện. Chưa phải final decision.</p>
+    </div>
+    <div class="card" style="border-left:3px solid var(--accent-color);">
+      <p style="font-size:18pt;"><i class="fa-brands fa-aws" style="color:var(--accent-color)"></i> <strong>Cloud → Cloud-native (AWS)</strong></p>
+      <p style="font-size:13pt; color:var(--text-light);">Định hướng sử dụng <strong>chỉ AWS cloud</strong>. Toàn bộ kiến trúc được thiết kế trên nền tảng AWS managed services. Không multi-cloud.</p>
+    </div>
+    <div class="card" style="border-left:3px solid var(--warning-color);">
+      <p style="font-size:18pt;"><i class="fa-solid fa-building" style="color:var(--warning-color)"></i> <strong>SME Scope</strong></p>
+      <p style="font-size:13pt; color:var(--text-light);">Toàn bộ nghiên cứu phù hợp cho <strong>startup đến SME</strong>. Không áp dụng cho enterprise scale (compliance, multi-region HA, org-level governance).</p>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 3: Vấn đề -->
+<section id="problem">
+  <div class="brand-bar"></div>
+  <h2>Vấn đề cần giải quyết</h2>
+  <div class="card-highlight">
+    <p class="text-lg">Ticket là <strong>intent artifact</strong>, không phải toàn bộ sự thật.</p>
+  </div>
+  <div class="mt-1" style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px;">
+    <div class="card">
+      <p style="font-size:20pt;"><i class="fa-solid fa-puzzle-piece" style="color:var(--primary-color)"></i></p>
+      <p><strong>Context phân tán</strong></p>
+      <p class="text-muted" style="font-size:11pt;">Ticket, code, history, evidence nằm ở 5+ hệ thống khác nhau</p>
+    </div>
+    <div class="card">
+      <p style="font-size:20pt;"><i class="fa-solid fa-bullseye" style="color:var(--warning-color)"></i></p>
+      <p><strong>Verify sai scope</strong></p>
+      <p class="text-muted" style="font-size:11pt;">QA phụ thuộc vào memory cá nhân, dễ miss regression</p>
+    </div>
+    <div class="card">
+      <p style="font-size:20pt;"><i class="fa-solid fa-hourglass-half" style="color:var(--secondary-color)"></i></p>
+      <p><strong>Tổng hợp chậm</strong></p>
+      <p class="text-muted" style="font-size:11pt;">Mỗi ticket mất thời gian gom context thủ công</p>
+    </div>
+  </div>
+  <div class="card-accent mt-1">
+    <p style="font-size:13pt;"><strong>Giải pháp:</strong> AI tạo <em>shared verification context</em> kết nối ticket + business history + codebase + evidence thành một record có trace. Con người giữ mọi quyết định.</p>
+  </div>
+</section>
+
+<!-- SLIDE 3: Divider - Bedrock -->
+<section id="bedrock-section" class="section-divider">
+  <div class="brand-bar"></div>
+  <p class="phase-tag"><i class="fa-solid fa-layer-group"></i> Nền tảng</p>
+  <h2>Hệ sinh thái Amazon Bedrock</h2>
+  <p>Platform hạ tầng AI phục vụ QA-Agents</p>
+</section>
+
+<!-- SLIDE 4: Bedrock Diagram -->
+<section id="bedrock-visual">
+  <div class="brand-bar"></div>
+  <h2>Bedrock AI Stack <span class="badge badge-orange">Nền tảng</span></h2>
+  <img src="images/bedrock-ecosystem.png" class="diagram-img" alt="Bedrock Ecosystem">
+  <p class="text-muted text-center" style="font-size:11pt;">Ba lớp: Model (inference) → RAG (retrieval có citation) → AgentCore (production governance)</p>
+</section>
+
+<!-- SLIDE 5: AgentCore vs Classic -->
+<section id="agentcore-why">
+  <div class="brand-bar"></div>
+  <h2>AgentCore vs Agents Classic</h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+    <div>
+      <h3 style="font-size:16pt;">AgentCore <span class="badge badge-green">Mới</span></h3>
+      <ul style="font-size:12pt;">
+        <li>Runtime / Harness</li>
+        <li>Gateway (MCP / API / Lambda)</li>
+        <li>Identity + Policy (Cedar)</li>
+        <li>Memory (short-term + long-term)</li>
+        <li>Evaluations + Optimization</li>
+        <li>Observability (OTel)</li>
+        <li>Agent Registry</li>
+        <li>Framework-agnostic (Strands, LangGraph, CrewAI, custom)</li>
+      </ul>
+    </div>
+    <div>
+      <h3 style="font-size:16pt;">Agents Classic <span class="badge badge-red">Maintenance</span></h3>
+      <ul style="font-size:12pt;">
+        <li>Action Groups + Knowledge Bases</li>
+        <li>Managed agent config (AWS-specific)</li>
+        <li>Chủ yếu model trong Bedrock</li>
+        <li>Không có Gateway / Policy riêng</li>
+        <li>Không mở cho khách hàng mới từ 30/07/2026</li>
+      </ul>
+      <div class="card-highlight mt-1">
+        <p style="font-size:11pt;">Dự án mới → dùng <strong>AgentCore</strong>. Agents Classic chỉ để maintain hệ thống cũ.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 6: Divider - Kiến trúc -->
+<section id="arch-section" class="section-divider">
+  <div class="brand-bar"></div>
+  <p class="phase-tag"><i class="fa-solid fa-sitemap"></i> Kiến trúc</p>
+  <h2>Kiến trúc kỹ thuật</h2>
+  <p>Ba ranh giới &bull; Nâng cấp tuần tự</p>
+</section>
+
+<!-- SLIDE 7: Ba ranh giới + Diagram -->
+<section id="three-boundaries">
+  <div class="brand-bar"></div>
+  <h2>Ba ranh giới kiến trúc</h2>
+  <div style="display:grid; grid-template-columns:1.4fr 1fr; gap:14px;">
+    <div>
+      <img src="images/three-boundaries.png" class="diagram-img-sm" alt="Three Boundaries">
+    </div>
+    <div style="font-size:12pt;">
+      <div class="card" style="margin-bottom:8px; border-left:3px solid var(--primary-color);">
+        <p><strong style="font-size:13pt;">1. Verification Context</strong></p>
+        <p class="text-muted">Bedrock + KB → tạo draft record (trước khi test)</p>
+      </div>
+      <div class="card" style="margin-bottom:8px; border-left:3px solid var(--accent-color);">
+        <p><strong style="font-size:13pt;">2. Execution & Evidence</strong></p>
+        <p class="text-muted">ETUS runner → chạy test + thu evidence + memory</p>
+      </div>
+      <div class="card" style="border-left:3px solid #1D4ED8;">
+        <p><strong style="font-size:13pt;">3. Governance Plane</strong></p>
+        <p class="text-muted">Gateway + Policy + Eval (Phase 2+)</p>
+      </div>
+    </div>
+  </div>
+  <p class="footnote"><i class="fa-solid fa-arrow-right"></i> Không rewrite ETUS lên AWS. Tách rõ trách nhiệm từng boundary.</p>
+</section>
+
+<!-- SLIDE 8: Phase 1 + Diagram -->
+<section id="phase1-stack">
+  <div class="brand-bar"></div>
+  <h2>Phase 1: MVP Stack <span class="badge badge-green">Mục tiêu hiện tại</span></h2>
+  <img src="images/phase1-stack.png" class="diagram-img" alt="Phase 1 Architecture" style="max-height:340px;">
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px; font-size:11pt;">
+    <div class="card-highlight">
+      <p><strong>Quy tắc:</strong> Read-only KB, không auto-write, con người review mọi draft, claim được gắn nhãn source-backed / inferred / unknown</p>
+    </div>
+    <div class="card-accent">
+      <p><strong>Stack:</strong> CloudFront + Cognito + API GW + Lambda + AgentCore Runtime + Bedrock + KB + DynamoDB + S3 + CloudWatch</p>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 9: Phase 2 + Diagram -->
+<section id="phase2-stack">
+  <div class="brand-bar"></div>
+  <h2>Phase 2: Agent có Tool <span class="badge badge-blue">Tiếp theo</span></h2>
+  <img src="images/phase2-tools.png" class="diagram-img" alt="Phase 2 Architecture" style="max-height:320px;">
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px; font-size:11pt;">
+    <div class="card">
+      <p><strong>Thêm mới:</strong> Gateway (MCP tools), Identity, Policy (Cedar), Memory, VPC, Step Functions, EventBridge</p>
+    </div>
+    <div class="card">
+      <p><strong>Tools:</strong> ClickUp (read+draft), GitHub (PR diff), CI (reports), Docs (publish có approval), ETUS MCP</p>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 10: Request Lifecycle -->
+<section id="request-lifecycle">
+  <div class="brand-bar"></div>
+  <h2>Luồng xử lý (MVP)</h2>
+  <div style="display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:13pt;">
+    <div><span class="badge badge-orange">1</span></div><div>QA gửi ticket + context (current behavior, business history)</div>
+    <div><span class="badge badge-orange">2</span></div><div>API validate auth, schema, PII/secrets policy</div>
+    <div><span class="badge badge-orange">3</span></div><div>AgentCore Runtime tạo bounded session với trace ID</div>
+    <div><span class="badge badge-orange">4</span></div><div>Knowledge Base retrieve <em>chỉ nguồn đã được approve</em> kèm citation</div>
+    <div><span class="badge badge-orange">5</span></div><div>Bedrock tổng hợp Verification Context Record (bản draft)</div>
+    <div><span class="badge badge-orange">6</span></div><div>Guardrails lọc PII + kiểm tra grounding</div>
+    <div><span class="badge badge-green">7</span></div><div><strong>QA review</strong> → approve / sửa / tạo Clarification Block</div>
+    <div><span class="badge badge-green">8</span></div><div>QA chạy test (thủ công / ETUS) → đính kèm evidence vào S3</div>
+    <div><span class="badge badge-green">9</span></div><div>Tạo final QA note kèm evidence links</div>
+    <div><span class="badge badge-blue">10</span></div><div>Lưu verification memory (prompt version + source set + trace)</div>
+  </div>
+</section>
+
+<!-- SLIDE 11: Knowledge Base -->
+<section id="knowledge-base">
+  <div class="brand-bar"></div>
+  <h2>Knowledge Base: Ranh giới nguồn tin</h2>
+  <p class="text-muted" style="font-size:12pt;">Điều kiện tiên quyết trước khi agent tạo test plan</p>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:8px;">
+    <div>
+      <p style="font-size:13pt; color:var(--success-color);"><i class="fa-solid fa-check"></i> <strong>Được đưa vào</strong></p>
+      <ul style="font-size:12pt;">
+        <li>Product specs, PRDs, business rules</li>
+        <li>Decision logs, release notes</li>
+        <li>QA guidelines, verification records</li>
+        <li>Architecture docs, API docs</li>
+        <li>ETUS memory (sau khi đã promote)</li>
+      </ul>
+    </div>
+    <div>
+      <p style="font-size:13pt; color:var(--danger-color);"><i class="fa-solid fa-xmark"></i> <strong>Không đưa vào</strong></p>
+      <ul style="font-size:12pt;">
+        <li>Chat threads chưa review</li>
+        <li>Personal notes chưa kiểm duyệt</li>
+        <li>Production logs, PII, secrets</li>
+        <li>Docs stale (không owner/review)</li>
+        <li>AI summary không có link nguồn</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card mt-1" style="font-size:11pt;">
+    <p><strong>Output labels:</strong> <span class="badge badge-green">source-backed</span> (có nguồn) &nbsp; <span class="badge badge-orange">inferred</span> (suy luận) &nbsp; <span class="badge badge-red">unknown</span> (cần hỏi lại)</p>
+  </div>
+</section>
+
+<!-- SLIDE 12: ETUS -->
+<section id="etus">
+  <div class="brand-bar"></div>
+  <h2>ETUS: Execution Harness <span class="badge badge-green">Tài sản hiện có</span></h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+    <div>
+      <p style="font-size:13pt;"><strong>Khả năng hiện tại:</strong></p>
+      <ul style="font-size:12pt;">
+        <li>NL test runner + planner/verifier loop</li>
+        <li>Web (Playwright) + Mobile (Appium)</li>
+        <li>Curated memory: A.U.D.N. framework</li>
+        <li>MCP server cho coding agents</li>
+        <li>SQLite evidence (runs, traces, artifacts)</li>
+      </ul>
+    </div>
+    <div>
+      <p style="font-size:13pt;"><strong>Mapping sang AWS:</strong></p>
+      <table style="font-size:11pt;">
+        <tr><td>Memory</td><td>→ AgentCore Memory</td></tr>
+        <tr><td>Evidence</td><td>→ S3 + CloudWatch</td></tr>
+        <tr><td>MCP tools</td><td>→ AgentCore Gateway</td></tr>
+        <tr><td>Runner</td><td>→ Runtime (tuỳ chọn)</td></tr>
+        <tr><td>Hooks</td><td>→ Lambda / Step Functions</td></tr>
+      </table>
+      <div class="card-warning mt-1" style="font-size:11pt;">
+        <p><i class="fa-solid fa-shield"></i> ETUS memory → KB chỉ khi có: source test + evidence + trust + không contradiction + owner review</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 13: Bảo mật -->
+<section id="security">
+  <div class="brand-bar"></div>
+  <h2>Bảo mật &amp; Quyền hạn AI</h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+    <div class="card">
+      <p style="font-size:13pt; color:var(--primary-dark);"><i class="fa-solid fa-lock"></i> <strong>IAM + Mã hoá</strong></p>
+      <ul style="font-size:11pt;">
+        <li>Cognito/OIDC xác thực người dùng</li>
+        <li>IAM role tách biệt: user / agent / tools</li>
+        <li>KMS encryption at rest, TLS in transit</li>
+        <li>Secrets Manager (không secret trong prompt)</li>
+        <li>S3 private, chặn public access</li>
+      </ul>
+    </div>
+    <div class="card">
+      <p style="font-size:13pt; color:var(--primary-dark);"><i class="fa-solid fa-robot"></i> <strong>Quy tắc AI</strong></p>
+      <ul style="font-size:11pt;">
+        <li><span class="badge badge-green">source-backed</span> → trích dẫn nguồn</li>
+        <li><span class="badge badge-orange">inferred</span> → ghi confidence + risk</li>
+        <li><span class="badge badge-red">unknown</span> → tạo Clarification Block</li>
+        <li>Không bao giờ tự pass/fail release</li>
+        <li>Không override quyết định con người</li>
+        <li>Guardrails: PII, injection, grounding</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 14: Nâng cấp tuần tự -->
+<section id="layers">
+  <div class="brand-bar"></div>
+  <h2>Nâng cấp tuần tự theo Phase</h2>
+  <table style="font-size:11pt;">
+    <thead><tr><th>Lớp</th><th>Khả năng</th><th>Giai đoạn</th><th>Rủi ro nếu làm sớm</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-green">1</span></td><td>QA Workbench + structured output</td><td>MVP</td><td>UX drift</td></tr>
+      <tr><td><span class="badge badge-green">2</span></td><td>Knowledge Base (managed RAG)</td><td>MVP+</td><td>Nguồn sai → false confidence</td></tr>
+      <tr><td><span class="badge badge-green">3</span></td><td>AgentCore Runtime boundary</td><td>Phase 1</td><td>Phức tạp trước khi ổn contract</td></tr>
+      <tr><td><span class="badge badge-blue">4</span></td><td>Gateway read-only tools</td><td>Phase 2</td><td>Hallucination / unauthorized</td></tr>
+      <tr><td><span class="badge badge-blue">5</span></td><td>Managed Memory (ETUS taxonomy)</td><td>Phase 2</td><td>Memory cũ = false truth ẩn</td></tr>
+      <tr><td><span class="badge badge-orange">6</span></td><td>Controlled write-back</td><td>Phase 2+</td><td>Gây nhiễu workflow</td></tr>
+      <tr><td><span class="badge badge-red">7</span></td><td>Semi-automated verification</td><td>Phase 3</td><td>Overfit happy path</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- SLIDE 15: Divider - Hành động -->
+<section id="actions-section" class="section-divider">
+  <div class="brand-bar"></div>
+  <p class="phase-tag"><i class="fa-solid fa-rocket"></i> Kế hoạch thực hiện</p>
+  <h2>Action Items</h2>
+  <p>Từ proposal đến production</p>
+</section>
+
+<!-- SLIDE 16: Actions Tuần 1-2 -->
+<section id="actions-immediate">
+  <div class="brand-bar"></div>
+  <h2>Tuần 1-2 <span class="badge badge-green">Ngay lập tức</span></h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+    <div>
+      <div class="card" style="margin-bottom:10px;">
+        <p style="font-size:13pt; color:var(--primary-dark);"><i class="fa-solid fa-cloud"></i> <strong>Setup AWS Account</strong></p>
+        <ul style="font-size:11pt;">
+          <li>Enable Bedrock model access (Claude / Nova)</li>
+          <li>Enable embedding model (Cohere)</li>
+          <li>Deploy Terraform MVP stack</li>
+          <li>Cấu hình IAM least privilege</li>
+        </ul>
+      </div>
+      <div class="card">
+        <p style="font-size:13pt; color:var(--primary-dark);"><i class="fa-solid fa-database"></i> <strong>Bootstrap Knowledge Base</strong></p>
+        <ul style="font-size:11pt;">
+          <li>Xác định 10-20 tài liệu approved</li>
+          <li>Định nghĩa source metadata schema</li>
+          <li>Upload + chạy KB ingestion</li>
+          <li>Test retrieval quality</li>
+        </ul>
+      </div>
+    </div>
+    <div>
+      <div class="card" style="margin-bottom:10px;">
+        <p style="font-size:13pt; color:var(--primary-dark);"><i class="fa-solid fa-code"></i> <strong>Thiết kế Prompt Contract</strong></p>
+        <ul style="font-size:11pt;">
+          <li>Thiết kế structured JSON output schemas</li>
+          <li>Quy tắc labeling (backed/inferred/unknown)</li>
+          <li>Cấu hình Guardrails</li>
+          <li>Tạo 10 golden ticket test cases</li>
+        </ul>
+      </div>
+      <div class="card" style="border-left:3px solid var(--accent-color);">
+        <p style="font-size:13pt; color:var(--accent-color);"><i class="fa-solid fa-check-double"></i> <strong>Demo (Đã hoàn thành ✅)</strong></p>
+        <ul style="font-size:11pt;">
+          <li>ClickUp mock integration</li>
+          <li>DynamoDB verification memory</li>
+          <li>End-to-end agent invocation</li>
+          <li>Architecture diagrams trên Eraser</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 17: Actions Tuần 3-6 -->
+<section id="actions-short">
+  <div class="brand-bar"></div>
+  <h2>Tuần 3-6 <span class="badge badge-blue">Pilot</span></h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+    <div>
+      <div class="card" style="margin-bottom:10px;">
+        <p style="font-size:13pt; color:#1D4ED8;"><i class="fa-solid fa-flask"></i> <strong>QA Pilot</strong></p>
+        <ul style="font-size:11pt;">
+          <li>Chọn 3-5 ticket thật từ ClickUp</li>
+          <li>QA dùng agent tạo context records</li>
+          <li>Đo time-to-understand</li>
+          <li>Đo tỉ lệ phát hiện mismatch</li>
+          <li>Lặp lại cải tiến prompt</li>
+        </ul>
+      </div>
+      <div class="card">
+        <p style="font-size:13pt; color:#1D4ED8;"><i class="fa-solid fa-chart-line"></i> <strong>Evaluation Pipeline</strong></p>
+        <ul style="font-size:11pt;">
+          <li>Xây golden dataset (50 tickets)</li>
+          <li>Định nghĩa rubric đánh giá</li>
+          <li>Tự động phát hiện hallucination</li>
+          <li>CloudWatch quality dashboard</li>
+        </ul>
+      </div>
+    </div>
+    <div>
+      <div class="card" style="margin-bottom:10px;">
+        <p style="font-size:13pt; color:#1D4ED8;"><i class="fa-solid fa-link"></i> <strong>ETUS Evidence Bridge</strong></p>
+        <ul style="font-size:11pt;">
+          <li>Evidence metadata contract</li>
+          <li>ETUS artifact → S3 upload</li>
+          <li>Link evidence vào record</li>
+          <li>Final QA note kèm evidence</li>
+        </ul>
+      </div>
+      <div class="card-warning">
+        <p style="font-size:12pt;"><i class="fa-solid fa-circle-question"></i> <strong>Cần quyết định:</strong></p>
+        <ul style="font-size:11pt;">
+          <li>Hệ thống ticketing chính là gì?</li>
+          <li>Ai sở hữu source freshness?</li>
+          <li>Quy tắc PII cho ticket text?</li>
+          <li>Evidence bắt buộc gồm những gì?</li>
+          <li>ETUS: chỉ local hay có cloud?</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 18: Release Gates -->
+<section id="release-gates">
+  <div class="brand-bar"></div>
+  <h2>Điều kiện Release</h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+    <div class="card" style="border-top:3px solid var(--success-color);">
+      <p style="font-size:13pt; color:var(--success-color);"><strong>MVP Gate</strong></p>
+      <ul style="font-size:11pt;">
+        <li><i class="fa-solid fa-square-check" style="color:var(--success-color)"></i> KB source policy được approve</li>
+        <li><i class="fa-solid fa-square-check" style="color:var(--success-color)"></i> Prompt contracts có version</li>
+        <li><i class="fa-solid fa-square-check" style="color:var(--success-color)"></i> Guardrails đã cấu hình</li>
+        <li><i class="fa-solid fa-square-check" style="color:var(--success-color)"></i> QA review workflow hoạt động</li>
+        <li><i class="fa-solid fa-square-check" style="color:var(--success-color)"></i> Source labels hiển thị rõ</li>
+        <li><i class="fa-solid fa-square-check" style="color:var(--success-color)"></i> Không có write tools nào bật</li>
+        <li><i class="fa-solid fa-square-check" style="color:var(--success-color)"></i> Golden eval đạt ngưỡng</li>
+      </ul>
+    </div>
+    <div class="card" style="border-top:3px solid #1D4ED8;">
+      <p style="font-size:13pt; color:#1D4ED8;"><strong>Phase 2 Gate</strong></p>
+      <ul style="font-size:11pt;">
+        <li><i class="fa-regular fa-square" style="color:var(--muted-color)"></i> Gateway tool contracts đã review</li>
+        <li><i class="fa-regular fa-square" style="color:var(--muted-color)"></i> Identity + credential được approve</li>
+        <li><i class="fa-regular fa-square" style="color:var(--muted-color)"></i> Cedar policy cho từng tool</li>
+        <li><i class="fa-regular fa-square" style="color:var(--muted-color)"></i> Human approval cho write actions</li>
+        <li><i class="fa-regular fa-square" style="color:var(--muted-color)"></i> Tool calls có audit trail</li>
+        <li><i class="fa-regular fa-square" style="color:var(--muted-color)"></i> Có rollback/undo path</li>
+        <li><i class="fa-regular fa-square" style="color:var(--muted-color)"></i> Eval bao phủ tool failures</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 19: Chi phí -->
+<section id="cost">
+  <div class="brand-bar"></div>
+  <h2>Ước tính chi phí <span class="badge badge-orange">Pilot</span></h2>
+  <table>
+    <thead><tr><th>Dịch vụ</th><th>Mức sử dụng</th><th>Hàng tháng</th></tr></thead>
+    <tbody>
+      <tr><td>Bedrock (Nova Pro / Claude)</td><td>~100 sessions/tuần</td><td>$10-50</td></tr>
+      <tr><td>OpenSearch Serverless</td><td>0.5+0.5 OCU</td><td>$7-10</td></tr>
+      <tr><td>Lambda + DynamoDB + S3</td><td>Volume thấp</td><td>&lt; $15</td></tr>
+      <tr><td>CloudWatch + Secrets</td><td>Traces + 1 secret</td><td>&lt; $5</td></tr>
+      <tr><td colspan="2"><strong>Tổng (pilot/dev)</strong></td><td><strong>$30-80/tháng</strong></td></tr>
+      <tr><td colspan="2" class="text-muted">Production (Claude + volume cao hơn)</td><td class="text-muted">$200-500/tháng</td></tr>
+    </tbody>
+  </table>
+  <div class="card-accent mt-1" style="font-size:11pt;">
+    <p><i class="fa-solid fa-piggy-bank"></i> OpenSearch Serverless là chi phí cố định lớn nhất. Lambda + DynamoDB gần như miễn phí ở mức pilot. Có thể tối ưu khi lên scale.</p>
+  </div>
+</section>
+
+<!-- SLIDE 20: Tổng kết -->
+<section id="summary" class="section-divider">
+  <div class="brand-bar"></div>
+  <h2 style="color:var(--text-color); font-size:32pt;">Tổng kết</h2>
+  <div style="text-align:left; max-width:700px;">
+    <ul class="text-lg" style="line-height:2;">
+      <li><strong>Giá trị cốt lõi:</strong> Shared Verification Context (không phải autonomous testing)</li>
+      <li><strong>Phase 1:</strong> Draft-only, read-only RAG, con người review, AgentCore boundary</li>
+      <li><strong>Phase 2:</strong> Governed tools qua Gateway + Policy + Memory</li>
+      <li><strong>ETUS:</strong> Execution/evidence harness (không rewrite lên AWS)</li>
+      <li><strong>An toàn:</strong> AI không bao giờ tự pass/fail; con người sở hữu mọi quyết định</li>
+      <li><strong>Demo:</strong> Agent đã deploy trên ap-southeast-1 ✅</li>
+    </ul>
+    <p class="mt-2" style="font-size:14pt; color:var(--primary-color);"><i class="fa-solid fa-arrow-right"></i> <strong>Bước tiếp theo:</strong> Enable model access → bootstrap KB → pilot 5 ticket thật</p>
+  </div>
+</section>
+
+</div></div>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.js"></script>
+<script>
+Reveal.initialize({
+  controls: true,
+  progress: true,
+  slideNumber: true,
+  hash: true,
+  transition: 'slide',
+  center: false
+});
+</script>
+</body>
+</html>

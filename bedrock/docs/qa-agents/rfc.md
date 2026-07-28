@@ -926,9 +926,9 @@ Decision 2026-07-23 revised: Phase 1 dung **Bedrock + retrieval/RAG don gian + A
 
 Related Bedrock/AWS docs trong repo can doc truoc khi review technical detail cua QA-Agents proposal:
 
-- [`aws-ai-project-stack-map.html`](aws-ai-project-stack-map.html): visual map ve AWS AI project stack, Bedrock, AgentCore, app runtime, data, security va ops.
-- [`aws-ai-ecosystem-stack-guide.md`](aws-ai-ecosystem-stack-guide.md): source-of-truth Markdown cho cach chon AWS layers theo need.
-- [`aws-bedrock-agent-ecosystem-research.md`](aws-bedrock-agent-ecosystem-research.md): research notes ve Bedrock/AgentCore ecosystem va implication cho agent platform.
+- [`04-guide-aws-ai-stack-map.html`](04-guide-aws-ai-stack-map.html): visual map ve AWS AI project stack, Bedrock, AgentCore, app runtime, data, security va ops.
+- [`04-guide-aws-ai-stack.md`](04-guide-aws-ai-stack.md): source-of-truth Markdown cho cach chon AWS layers theo need.
+- [`03-research-bedrock-ecosystem.md`](03-research-bedrock-ecosystem.md): research notes ve Bedrock/AgentCore ecosystem va implication cho agent platform.
 
 Ly do:
 

@@ -2,7 +2,87 @@
 
 Ngay xac minh: 2026-07-22
 
-Tai lieu nay bo sung cho visualization `aws-ai-project-stack-map.html`. Muc tieu la giup hinh dung AWS cho minh nhung stack nao khi build ung dung AI, genAI, agent va ML production.
+Tai lieu nay bo sung cho visualization `04-guide-aws-ai-stack-map.html`. Muc tieu la giup hinh dung AWS cho minh nhung stack nao khi build ung dung AI, genAI, agent va ML production.
+
+## 0. Giai thich nen tang: Bedrock, AgentCore va 4 lop kien truc AI cua AWS
+
+Truoc khi di vao chi tiet tung stack, phan nay giai thich ro Amazon Bedrock va Amazon Bedrock AgentCore la gi, moi lien he giua chung, va buc tranh tong the 4 lop kien truc AI cua AWS.
+
+### 0A. Amazon Bedrock la gi?
+
+Amazon Bedrock la dich vu quan ly toan phan (fully managed service) cua AWS cho phep doanh nghiep xay dung va mo rong cac ung dung Generative AI.
+
+Thay vi phai tu quan ly ha tang hay tu deploy mo hinh, Bedrock cung cap mot API duy nhat de truy cap cac Foundation Models (FM) hang dau the gioi (nhu Anthropic Claude, Meta Llama, AI21 Labs, Cohere, Stability AI va Amazon Titan). Bedrock cung tich hop san cac cong cu:
+
+- **Knowledge Bases**: Tu dong hoa ky thuat RAG (Retrieval-Augmented Generation) de ket noi LLM voi du lieu rieng cua doanh nghiep.
+- **Guardrails**: Thiet lap rao chan an toan, loc noi dung doc hai hay kiem soat thong tin nhay cam.
+- **Prompt Management**: Quan ly version prompt, variables, inference parameters.
+- **Flows**: Workflow visual noi prompt, model, Knowledge Base, Lambda va AWS services.
+- **Model evaluation/customization**: So sanh, tinh chinh, hoac dung model rieng.
+
+### 0B. Amazon Bedrock AgentCore la gi?
+
+Amazon Bedrock AgentCore la mot tap hop cac dich vu ha tang may chu chuyen biet (purpose-built serverless infrastructure) thuoc Bedrock, giup trien khai, van hanh va mo rong cac AI Agent cap san xuat (production-ready).
+
+Truoc day, khi dung AI Agent bang cac framework ma nguon mo (nhu LangGraph, CrewAI, LlamaIndex, Claude Agent SDK), lap trinh vien gap rat nhieu kho khan ve ha tang van hanh (state management, session persistence, authorization, execution sandbox). AgentCore giai quyet van de nay bang cach cung cap cac mo-dun chinh:
+
+- **AgentCore Runtime**: Moi truong Serverless dua tren cong nghe microVM cach ly, tu dong scale theo phien lam viec (session) de thuc thi ma lenh cua Agent an toan.
+- **AgentCore Memory**: Quan ly bo nho ngan han va dai han cho Agent theo cap do nguoi dung/phien lam viec.
+- **AgentCore Gateway & Tools**: Ket noi Agent voi cac API, he thong doanh nghiep hoac moi truong sandbox ma lenh (Code Interpreter) thong qua cac chuan nhu MCP (Model Context Protocol).
+- **AgentCore Identity & Policy**: Quan ly quyen truy cap (Inbound/Outbound Auth), phan quyen chi tiet cho Tool calls bang chinh sach kiem soat thoi gian thuc.
+- **AgentCore Observability**: Giam sat, tracing chi tiet tung buoc tu duy (spans/event records) va danh gia chat luong Agent.
+
+### 0C. Moi lien he giua Bedrock va AgentCore
+
+AgentCore khong phai la mot dich vu doc lap tach roi ma la lop ha tang chuyen biet cho Agentic AI nam ben trong nen tang Amazon Bedrock.
+
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│                      AMAZON BEDROCK                             │
+│                                                                 │
+│  ┌───────────────────────┐         ┌─────────────────────────┐  │
+│  │ Foundation Models     │         │ Knowledge Bases &       │  │
+│  │ (Claude, Llama, ...)  │ ◄─────┐ │ Guardrails (RAG & Safety)│  │
+│  └───────────┬───────────┘       │ └─────────────────────────┘  │
+│              │                   │                              │
+│              ▼                   │                              │
+│  ┌───────────────────────────────┴──────────────────────────┐   │
+│  │              BEDROCK AGENTCORE                           │   │
+│  │  (Framework-Agnostic Production Agent Infrastructure)     │   │
+│  │                                                          │   │
+│  │ ┌──────────────┐  ┌──────────────┐  ┌─────────────────┐ │   │
+│  │ │   Runtime    │  │   Memory     │  │ Gateway / Tools │ │   │
+│  │ └──────────────┘  └──────────────┘  └─────────────────┘ │   │
+│  │ ┌──────────────┐  ┌──────────────┐  ┌─────────────────┐ │   │
+│  │ │ Auth & Policy│  │ Observability│  │ Code Interpreter│ │   │
+│  │ └──────────────┘  └──────────────┘  └─────────────────┘ │   │
+│  └──────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+Phan chia vai tro:
+- **Bedrock** dong vai tro la "bo nao" — cung cap mo hinh ngon ngu LLM va du lieu tri thuc (Foundation Models, Knowledge Bases, Guardrails, Prompt Management).
+- **AgentCore** dong vai tro la "chan tay & he than kinh" — thuc thi code, truy cap bo nho, goi API ben ngoai, bao mat phien chay.
+
+Doc lap ve Framework (Framework-Agnostic): AgentCore cho phep mang bat ky ma nguon Agent nao (LangChain, LangGraph, CrewAI, Strands Agents, Claude Agent SDK) len chay ma khong bi bo buoc vao quy trinh cau hinh dong goi cua Bedrock Agents truyen thong.
+
+### 0D. Buc tranh toan canh: 4 lop kien truc AI cua AWS
+
+He sinh thai AI/ML cua AWS duoc chia thanh 4 lop kien truc chinh tu ha tang phan cung len den ung dung hoan chinh:
+
+| Lop kien truc (Layer) | Dich vu chinh | Vai tro & Muc dich su dung |
+|---|---|---|
+| **1. Application Layer** (AI ung dung & Tro ly) | Amazon Q (Developer, Business), AWS Managed AI Services (Rekognition, Polly, Transcribe, Lex) | Ung dung AI hoan chinh dong goi san. Amazon Q ho tro viet code va phan tich du lieu doanh nghiep. Cac dich vu Vision/Speech xu ly tac vu cu the ma khong can lam quen voi ML. |
+| **2. Agent & Framework Layer** (Ha tang Agentic AI) | Amazon Bedrock AgentCore, Amazon Bedrock Flows / Agents | Cung cap moi truong thuc thi serverless, bo nho, gateway API de trien khai cac he thong AI Agent co kha nang tu suy luan va thuc thi tac vu da buoc. |
+| **3. Model & Platform Layer** (Nen tang Model & RAG) | Amazon Bedrock, Amazon SageMaker AI | Bedrock: Serverless API cho Foundation Models, RAG, Guardrails. SageMaker: Danh cho data scientist tu huan luyen (train), tinh chinh (fine-tune) va host mo hinh ML/AI tuy bien. |
+| **4. Infrastructure Layer** (Ha tang phan cung) | AWS Trainium & Inferentia, Amazon EC2 UltraClusters (NVIDIA H100/B200) | Tang chip phan cung chuyen dung. Trainium giup toi uu chi phi huan luyen mo hinh lon; Inferentia giup giam do tre va chi phi suy luan (inference). |
+
+### 0E. Tom tat moi lien ket
+
+- **Muon dung AI ngay ma khong can code**: Dung Amazon Q hoac dich vu AI dong goi (Layer 1).
+- **Muon goi API LLM nhanh hoac lam RAG co ban**: Dung Amazon Bedrock — Model Access + Knowledge Bases (Layer 3).
+- **Muon dung AI Agent phuc tap, da buoc, ket noi he thong doanh nghiep o quy mo production**: Dung Bedrock AgentCore lam ha tang thuc thi (Layer 2).
+- **Muon tu train/fine-tune model rieng tu dau**: Dung Amazon SageMaker AI ket hop chip Trainium/Inferentia (Layer 3 + Layer 4).
 
 ## 1. Nhin tong the
 

@@ -6,11 +6,11 @@ Source of truth: This Markdown file defines the post-proposal architecture. `qa-
 
 Related documents:
 
-- [Business proposal draft](qa-agents-aws-business-proposal-draft-report.md)
-- [Architecture design](qa-agents-aws-after-proposal-architecture-design.md)
-- [RFC](rfc-qa-agents-ai-support.md)
-- [AWS AI ecosystem stack guide](aws-ai-ecosystem-stack-guide.md)
-- [AWS AI project stack map](aws-ai-project-stack-map.html)
+- [RFC](01-rfc-qa-agents.md)
+- [Business proposal (HTML)](01-rfc-qa-agents-proposal.html)
+- [AWS AI ecosystem stack guide](04-guide-aws-ai-stack.md)
+- [AWS AI project stack map](04-guide-aws-ai-stack-map.html)
+- [Bedrock/AgentCore research](03-research-bedrock-ecosystem.md)
 
 ## 1. Architecture Decision
 
@@ -540,3 +540,79 @@ Cross-boundary records should carry `session_id`, `trace_id`, `source_set_id`, `
 - [AgentCore long-running tasks](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-long-run.html)
 - [Knowledge Base direct ingestion](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-direct-ingestion.html)
 - [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/)
+
+## 8. Required Diagrams Specification
+
+The architecture package should include seven diagrams with labeled frames and legends.
+
+### Diagram 1: AWS deployment and network boundary
+
+Show human/user machine outside AWS, ETUS local runner, third-party systems, AWS account/region frame, public ingress, AgentCore Runtime, VPC/private subnets/security groups/VPC endpoints, S3/DynamoDB/CloudWatch/Bedrock/Knowledge Bases/Gateway. Mark paths as internet-facing, service-to-service, private VPC, or local-only.
+
+### Diagram 2: Component and container boundary
+
+Show logical containers: QA workbench/API, policy precheck/redaction, retrieval/source registry, prompt/output validator, Bedrock invocation, Verification Context Record store, ETUS adapter/evidence bridge, tool gateway/approval, observability/evaluation pipeline. Map each to owner and AWS implementation.
+
+### Diagram 3: Ticket-to-final-QA-note sequence
+
+Show: QA submits → auth → PII precheck → source retrieval → Bedrock inference + Guardrails → structured output + grounding → QA review → ETUS/manual execution → evidence → final QA note + memory promotion. Include failure branches.
+
+### Diagram 4: Knowledge Base and memory lifecycle
+
+Separate: source ingestion/registry, approved retrieval context, session context, candidate memory, confirmed memory, expired/contradicted memory. Model output alone cannot promote memory — requires human confirmation or execution evidence.
+
+### Diagram 5: ETUS execution and evidence flow
+
+Show: cloud control plane → bounded request → local ETUS runner → adapters → target environment → local artifacts → upload/link-back to AWS. Distinguish local-only device access from cloud-accessible targets.
+
+### Diagram 6: Security, observability and evaluation flow
+
+Show: IAM/user identity, workload identity, Gateway auth, Cedar policy, Guardrails, CloudTrail audit, CloudWatch traces, evaluation dataset/result, release gate.
+
+### Diagram 7: Event-driven AWS workflow
+
+Show async control plane: CloudFront/WAF/Cognito → API Gateway → Lambda validation → EventBridge → SQS + DLQ → Step Functions (retries, waits, human approval) → Bedrock/KB synthesis → S3/DynamoDB/SNS → CloudWatch/CloudTrail. Note: at-least-once delivery, idempotent consumers, DLQ replay owner.
+
+## 9. Data Contracts in Diagrams
+
+Named contracts that diagrams must reference:
+
+- Ticket Intake Contract
+- Source Registry Contract
+- Retrieval Request and Citation Contract
+- Verification Context Record
+- Evidence Record
+- Memory Entry and Promotion Decision
+- Tool Invocation and Approval Record
+- Evaluation Case and Evaluation Result
+
+Every cross-boundary record must carry: `project_id`, `ticket_id`, `session_id`, `trace_id`, `source_set_id`, `created_at`, `actor_id`, `schema_version`.
+
+## 10. Security and Cloud Configuration Requirements
+
+- Separate IAM roles for human invocation, AgentCore Runtime, and downstream integrations.
+- Secrets in Secrets Manager only; never in prompts, records, or artifacts.
+- Resource policies for Runtime, Gateway, and Memory.
+- Private connectivity for internal services; no private test infra on public endpoints.
+- Least-privilege security groups for VPC connectivity.
+- Third-party tools read-only until approval + audit + rollback exist.
+- Enforce source/project boundaries before retrieval and tool invocation.
+- Redact sensitive ticket content before model context.
+- Record all versions (model, prompt, guardrail, source set, policy, approval) for replay.
+
+## 11. Non-Goals
+
+- No autonomous release approval.
+- No unrestricted browser/shell/production access.
+- No assumption ticket is business truth.
+- No managed Memory before promotion/contradiction/expiry rules are evaluated.
+- Not every AWS service shown is required in MVP.
+
+## 12. Acceptance Criteria
+
+- Cloud engineer can identify account, region, VPC, subnet, SG, endpoint boundaries.
+- QA engineer can follow ticket-to-evidence flow with human approval points.
+- AI engineer can identify retrieval, prompt, guardrail, and evaluation boundaries.
+- Software engineer can identify contracts and durable records.
+- Security engineer can identify identity, policy, secrets, network, and audit controls.
+- Every diagram labels MVP vs Phase 2.
