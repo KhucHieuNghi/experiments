@@ -1,0 +1,595 @@
+Đây là một chủ đề rất đáng đầu tư. Thực tế, AI đang làm thay đổi hoàn toàn cách chúng ta nhìn về **specification (spec)** và **documentation (document)**.
+
+Trước đây:
+
+> Engineer đọc document để viết code.
+
+Hiện nay:
+
+> AI đọc document để sinh code, review code, test code và cập nhật document.
+
+Đối tượng chính của document không còn chỉ là con người, mà là **AI agent**.
+
+---
+
+# Sự thay đổi của Software Engineering
+
+Có thể chia thành 3 giai đoạn.
+
+## Thời kỳ 1 - Human-first
+
+```
+PM
+ │
+Requirement
+ │
+Engineer
+ │
+Code
+ │
+Document
+```
+
+Document được viết sau.
+
+Mục tiêu:
+
+- onboarding
+- knowledge sharing
+- maintenance
+
+Rất nhiều document bị lỗi thời.
+
+---
+
+## Thời kỳ 2 - Documentation-first
+
+Nhiều công ty bắt đầu chuyển sang
+
+```
+Requirement
+
+↓
+
+Design Doc
+
+↓
+
+Implementation
+
+↓
+
+Review
+
+↓
+
+Update Doc
+```
+
+Ví dụ
+
+- Google Design Doc
+- RFC
+- ADR
+- C4 Model
+
+Document trở thành source of truth.
+
+Nhưng người đọc vẫn là engineer.
+
+---
+
+## Thời kỳ 3 - AI-first
+
+Đây là thời kỳ hiện tại.
+
+```
+Requirement
+
+↓
+
+AI-readable Spec
+
+↓
+
+AI
+
+↓
+
+Code
+
+↓
+
+Test
+
+↓
+
+Review
+
+↓
+
+Document Update
+```
+
+AI trở thành developer đầu tiên.
+
+Con người review cuối.
+
+---
+
+# Document không còn là document
+
+Ngày xưa document giống sách hướng dẫn.
+
+Ngày nay document giống một **knowledge graph**.
+
+Ví dụ
+
+```
+Payment
+
+↓
+
+Checkout
+
+↓
+
+Order
+
+↓
+
+Promotion
+
+↓
+
+Inventory
+```
+
+AI phải hiểu:
+
+- dependency
+- business rule
+- ownership
+- lifecycle
+
+Không chỉ đọc markdown.
+
+---
+
+# Hai loại tài liệu
+
+Nhiều engineer vẫn gom tất cả vào README.
+
+Trong AI era nên tách thành hai nhóm lớn.
+
+## 1. Knowledge Document
+
+Đây là tri thức.
+
+Ví dụ
+
+```
+Architecture
+
+Business
+
+API
+
+Decision
+
+Workflow
+
+Convention
+
+Runbook
+```
+
+Ít thay đổi.
+
+Ví dụ
+
+```
+docs/
+
+architecture/
+
+business/
+
+database/
+
+api/
+
+security/
+```
+
+---
+
+## 2. Working Spec
+
+Đây là tài liệu AI sử dụng để làm việc.
+
+Ví dụ
+
+```
+Task
+
+Requirement
+
+Acceptance
+
+Constraint
+
+Scope
+
+Risk
+```
+
+Một spec có thể bị xoá sau khi merge.
+
+Ví dụ
+
+```
+specs/
+
+2026-07-login/
+
+spec.md
+
+tasks.md
+
+decision.md
+```
+
+Đây là tư duy rất phổ biến trong các workflow AI hiện đại.
+
+---
+
+# Spec khác Document như thế nào?
+
+Đây là điều nhiều người nhầm.
+
+Document trả lời
+
+> Hệ thống hiện tại như thế nào?
+
+Ví dụ
+
+```
+User Service
+
+Authentication
+
+JWT
+
+Refresh Token
+```
+
+---
+
+Spec trả lời
+
+> Chúng ta sẽ thay đổi điều gì?
+
+Ví dụ
+
+```
+Goal
+
+Scope
+
+Out of Scope
+
+Acceptance
+
+Migration
+
+Rollback
+```
+
+Spec mang tính tạm thời.
+
+Document mang tính lâu dài.
+
+---
+
+# AI cần gì trong Spec?
+
+Giả sử bạn bảo AI
+
+> Thêm OAuth Login
+
+Nếu chỉ có câu đó
+
+AI sẽ phải đoán.
+
+---
+
+Spec tốt sẽ là
+
+```
+Goal
+
+Support Google Login
+
+---------
+
+Current State
+
+JWT only
+
+---------
+
+Business Rules
+
+One account per email
+
+---------
+
+Constraint
+
+Không thay đổi JWT API
+
+---------
+
+Acceptance
+
+Old login pass
+
+Google login pass
+
+Migration pass
+```
+
+AI gần như không phải suy luận.
+
+---
+
+# AI cần gì trong Document?
+
+AI không cần văn chương.
+
+AI cần
+
+```
+Facts
+
+Rules
+
+Examples
+
+Edge cases
+
+Decision
+```
+
+Ví dụ
+
+Không nên viết
+
+```
+Hệ thống của chúng ta hoạt động khá linh hoạt...
+```
+
+Nên viết
+
+```
+Order
+
+Status
+
+Pending
+
+Paid
+
+Cancelled
+
+Expired
+
+Rule
+
+Pending → Paid
+
+Pending → Cancelled
+
+Paid → Refund
+
+Không được Paid → Pending
+```
+
+AI hiểu rất nhanh.
+
+---
+
+# Đặc tính của AI-friendly document
+
+Một document tốt trong AI era thường có các đặc điểm:
+
+- Một chủ đề duy nhất cho mỗi tài liệu (single responsibility).
+- Tiêu đề và cấu trúc rõ ràng.
+- Có glossary để thống nhất thuật ngữ.
+- Có ví dụ thực tế và phản ví dụ khi cần.
+- Nêu rõ các quy tắc bất biến (invariants) và ràng buộc.
+- Liên kết đến các tài liệu liên quan thay vì lặp lại nội dung.
+- Có metadata như owner, phiên bản, trạng thái và thời điểm cập nhật.
+
+Ví dụ:
+
+```
+Title
+
+Checkout Process
+
+Owner
+
+Payments Team
+
+Status
+
+Stable
+
+Updated
+
+2026-07-29
+
+Related
+
+Promotion
+
+Inventory
+
+Payment Gateway
+```
+
+---
+
+# Source of Truth
+
+AI rất ghét việc có nhiều nguồn sự thật.
+
+Ví dụ
+
+```
+README
+
+Wiki
+
+Confluence
+
+Code
+
+Comment
+
+OpenAPI
+```
+
+Nếu cả năm nơi đều nói khác nhau
+
+AI sẽ trả lời khác nhau.
+
+Do đó một nguyên tắc rất quan trọng là:
+
+```
+One fact
+
+One place
+```
+
+Ví dụ
+
+API contract
+
+→ OpenAPI
+
+Business Rule
+
+→ docs/business
+
+Schema
+
+→ Database migration
+
+Architecture
+
+→ Architecture Docs
+
+---
+
+# Điều AI đọc nhiều nhất
+
+Theo kinh nghiệm triển khai các coding agent hiện đại, AI thường ưu tiên đọc theo thứ tự sau:
+
+```
+Spec
+
+↓
+
+Code
+
+↓
+
+Test
+
+↓
+
+Architecture
+
+↓
+
+Business Rules
+
+↓
+
+API Contract
+
+↓
+
+Commit History
+
+↓
+
+Issue
+
+↓
+
+README
+```
+
+Điều này giải thích vì sao một README rất dài nhưng thiếu business rules thường không giúp AI tạo mã chính xác.
+
+---
+
+# Một kiến trúc tài liệu hiện đại
+
+Đối với một dự án monolithic hoặc microservices sử dụng AI để phát triển, review và cập nhật tài liệu, có thể tổ chức như sau:
+
+```text
+/docs
+    architecture/
+    business/
+    adr/
+    api/
+    glossary/
+    runbook/
+
+/specs
+    feature-001/
+    feature-002/
+
+/agents
+    coding.md
+    reviewer.md
+    architect.md
+    db-review.md
+
+/prompts
+    review.prompt
+    test.prompt
+    migrate.prompt
+
+/.github
+    workflows/
+
+/src
+```
+
+Trong đó:
+
+- `docs/` là **long-term knowledge** (nguồn tri thức bền vững).
+- `specs/` là **feature-level working memory** (đặc tả cho từng thay đổi).
+- `agents/` mô tả vai trò, quy tắc và tiêu chí cho từng AI agent.
+- `prompts/` chứa các prompt hoặc template dùng lại giữa các workflow.
+
+---
+
+## Liên hệ với trường hợp của bạn
+
+Từ những trao đổi trước, bạn đang xây dựng một quy trình AI Engineer khá hoàn chỉnh: AI review code, review business logic, phân tầng review (syntax, database, kiến trúc...), cập nhật tài liệu sau khi PR được chấp nhận và coi document trong codebase là **source of truth**. Với mục tiêu đó, điều quan trọng không phải là viết nhiều document hơn, mà là **phân tách rõ tri thức lâu dài (Knowledge Docs) và đặc tả thay đổi (Working Specs)**. Khi kết hợp thêm memory ngắn hạn cho từng PR và memory dài hạn từ tài liệu chuẩn, AI sẽ có ngữ cảnh ổn định hơn và giảm đáng kể hiện tượng "đoán" yêu cầu.
+
+Nếu đi sâu hơn, mình khuyên nên nghiên cứu theo thứ tự sau:
+
+1. **Specification Engineering**: cách viết spec để AI có thể thực thi thay vì chỉ để con người đọc.
+2. **Documentation Architecture**: tổ chức knowledge base, ADR, glossary, business rules và source of truth.
+3. **AI Context Engineering**: cách chọn đúng spec, document, code và memory để cung cấp cho AI trong từng tác vụ.
+4. **AI Software Development Lifecycle (AI-SDLC)**: thiết kế toàn bộ vòng đời từ requirement → spec → implementation → review → document update → memory.
+
+Đây là bốn lĩnh vực đang dần trở thành nền tảng cho các nhóm phát triển phần mềm sử dụng AI ở quy mô lớn.

@@ -1,0 +1,2484 @@
+# AI Caching Complete Guide
+
+> Hướng dẫn toàn diện về cache trong hệ thống LLM, RAG và AI Agent
+>
+> Cập nhật và kiểm chứng theo tài liệu chính thức đến **2026-07-30**
+
+## Tóm tắt
+
+“AI cache” không phải một cơ chế duy nhất. Một hệ thống AI production có thể đồng thời dùng nhiều lớp cache, từ KV cache trên GPU đến prompt cache của provider, response cache tại gateway, embedding/retrieval cache trong pipeline RAG, tool cache và working memory của agent.
+
+Mỗi lớp giải quyết một loại chi phí khác nhau:
+
+- **KV cache** tránh tính lại trạng thái attention trong quá trình inference.
+- **Prompt/prefix cache** tránh xử lý lại phần prefix dài và giống nhau.
+- **Embedding cache** tránh gọi lại embedding model cho cùng dữ liệu.
+- **Retrieval cache** tránh chạy lại truy vấn tìm kiếm RAG.
+- **Exact response cache** trả lại nguyên response cho request giống hệt.
+- **Semantic cache** tái sử dụng response cho các request gần nghĩa.
+- **Tool cache** tránh gọi lại API, database hoặc công cụ đắt đỏ.
+- **Memory** lưu trạng thái cần nhớ; memory không đồng nghĩa với cache.
+
+Điểm phân biệt quan trọng nhất:
+
+> **Provider prompt cache tái sử dụng phần tính toán của input nhưng model vẫn sinh output mới. Gateway response cache trả lại output cũ và có thể không gọi provider.**
+
+Tài liệu này trình bày mô hình khái niệm, kiến trúc LiteLLM, các backend Redis/Qdrant, so sánh công cụ, ví dụ code, chiến lược production, anti-pattern, decision matrix, checklist và glossary.
+
+---
+
+## Mục lục
+
+1. [Mô hình tổng quan](#1-mô-hình-tổng-quan)
+2. [Cache, memory và persistence khác nhau thế nào](#2-cache-memory-và-persistence-khác-nhau-thế-nào)
+3. [KV cache](#3-kv-cache)
+4. [Prompt cache và prefix cache](#4-prompt-cache-và-prefix-cache)
+5. [Embedding cache](#5-embedding-cache)
+6. [Retrieval cache và RAG cache](#6-retrieval-cache-và-rag-cache)
+7. [Exact response cache](#7-exact-response-cache)
+8. [Semantic cache](#8-semantic-cache)
+9. [Tool cache](#9-tool-cache)
+10. [Memory cache và agent memory](#10-memory-cache-và-agent-memory)
+11. [LiteLLM cache architecture](#11-litellm-cache-architecture)
+12. [LiteLLM so với gọi trực tiếp provider](#12-litellm-so-với-gọi-trực-tiếp-provider)
+13. [Các công cụ phổ biến khác](#13-các-công-cụ-phổ-biến-khác)
+14. [Kiến trúc production nhiều tầng](#14-kiến-trúc-production-nhiều-tầng)
+15. [Ví dụ code](#15-ví-dụ-code)
+16. [Thiết kế cache policy](#16-thiết-kế-cache-policy)
+17. [Observability và đo hiệu quả](#17-observability-và-đo-hiệu-quả)
+18. [Bảo mật, riêng tư và multi-tenancy](#18-bảo-mật-riêng-tư-và-multi-tenancy)
+19. [Best practices](#19-best-practices)
+20. [Anti-patterns](#20-anti-patterns)
+21. [Decision matrix](#21-decision-matrix)
+22. [Chiến lược theo workload](#22-chiến-lược-theo-workload)
+23. [Production checklist](#23-production-checklist)
+24. [Glossary](#24-glossary)
+25. [Tài liệu tham khảo](#25-tài-liệu-tham-khảo)
+
+---
+
+## 1. Mô hình tổng quan
+
+### 1.1 Các lớp cache trong một hệ thống AI
+
+| Lớp | Cache cái gì | Cache hit giúp tránh | Công nghệ tiêu biểu |
+|---|---|---|---|
+| GPU inference | Key/Value tensor của attention | Tính lại K/V của token đã xử lý | vLLM, SGLang, TensorRT-LLM |
+| Provider prompt/prefix | Prefix token và trạng thái tính toán liên quan | Xử lý lại prefix dài | OpenAI, Anthropic, Gemini |
+| Embedding | Vector của text/image | Gọi lại embedding model | LangChain, Redis, local KV store |
+| Retrieval/RAG | Chunks, document IDs, scores | Chạy lại vector/keyword/hybrid search | Redis, Qdrant, application cache |
+| Exact response | Toàn bộ LLM response | Gọi LLM cho request giống hệt | LiteLLM, Helicone, Portkey, OpenRouter |
+| Semantic response | Response gắn với embedding của truy vấn | Retrieval và generation cho câu gần nghĩa | LiteLLM, Redis LangCache, Qdrant, GPTCache |
+| Tool | Kết quả API/database/tool | Gọi lại tài nguyên bên ngoài | Redis, application cache |
+| Agent state | State/checkpoint/tạm nhớ | Tạo lại trạng thái làm việc | Redis, Postgres, LangGraph checkpointer |
+| Long-term memory | Facts, preferences, episodic knowledge | Suy luận hoặc thu thập lại tri thức | pgvector, Qdrant, vector store, relational DB |
+
+### 1.2 Kiến trúc lớp
+
+```mermaid
+flowchart TB
+    U["User / Client"] --> A["Application / Agent"]
+    A --> TC["Tool cache"]
+    A --> EC["Embedding cache"]
+    A --> RC["Retrieval / RAG cache"]
+    A --> GW["AI Gateway: LiteLLM / Helicone / Portkey / OpenRouter"]
+    GW --> XC["Exact response cache"]
+    GW --> SC["Semantic response cache"]
+    GW --> P["Model provider"]
+    P --> PC["Provider prompt / prefix cache"]
+    P --> IE["Inference engine"]
+    IE --> KV["KV cache trên GPU / accelerator"]
+    A <--> WM["Working memory / checkpoint"]
+    A <--> LM["Long-term memory"]
+```
+
+### 1.3 Hai câu hỏi phải trả lời trước khi cache
+
+1. **Đang cache computation, data hay final answer?**
+2. **Khi dữ liệu hoặc policy thay đổi, cache entry nào trở thành sai?**
+
+Nếu không trả lời được hai câu hỏi này, hệ thống rất dễ nhanh hơn nhưng trả kết quả cũ, lẫn tenant hoặc sai ngữ cảnh.
+
+---
+
+## 2. Cache, memory và persistence khác nhau thế nào
+
+| Khái niệm | Mục tiêu chính | Có thể xóa mà hệ thống vẫn đúng? | Ví dụ |
+|---|---|---:|---|
+| Cache | Tối ưu latency/cost | Thường có | Response đã sinh, vector đã tính |
+| Working memory | Duy trì trạng thái phiên/agent | Không phải lúc nào | Kết quả SQL agent đang dùng |
+| Long-term memory | Nhớ tri thức qua nhiều phiên | Thường không | Sở thích user, facts đã xác nhận |
+| Persistence | Độ bền dữ liệu/trạng thái | Không | Audit log, checkpoint, transaction |
+| RAG index | Nguồn truy xuất tri thức | Không nếu đó là index chính | Vector index của tài liệu |
+
+### 2.1 Cache không phải memory
+
+Một response cache có thể bị xóa và request sẽ được tính lại. Một memory record chứa thông tin duy nhất như “user đã phê duyệt bước 3” không thể tùy tiện xóa mà vẫn giữ đúng workflow.
+
+### 2.2 Memory có thể dùng Redis nhưng không tự động trở thành cache
+
+Cùng là Redis nhưng cách sử dụng khác nhau:
+
+```text
+cache:response:v3:<request_hash>      -> response, TTL 10 phút
+agent:session:<session_id>:state      -> state phiên làm việc
+memory:user:<user_id>:preferences     -> sở thích có chủ đích lưu lâu dài
+```
+
+Technology không quyết định semantics; schema, TTL, invalidation và ownership mới quyết định.
+
+---
+
+## 3. KV cache
+
+### 3.1 KV cache là gì
+
+Trong Transformer autoregressive, mỗi attention layer tạo:
+
+- **Q — Query**
+- **K — Key**
+- **V — Value**
+
+Khi sinh token tiếp theo, model cần attention tới token trước đó. KV cache giữ lại K và V của các token đã xử lý để không phải tính lại các projection này từ đầu ở mỗi decoding step.
+
+```mermaid
+sequenceDiagram
+    participant M as "Model"
+    participant K as "KV cache"
+
+    M->>M: "Xử lý prompt"
+    M->>K: "Lưu K/V của prompt"
+    loop "Mỗi token output"
+        M->>K: "Đọc K/V đã có"
+        M->>M: "Tính Q và K/V của token mới"
+        M->>K: "Append K/V token mới"
+        M-->>M: "Sinh token tiếp theo"
+    end
+```
+
+### 3.2 Không có KV cache
+
+Nếu engine không giữ K/V, mỗi bước sinh token có thể phải tính lại trạng thái của toàn bộ prefix trước đó. Điều này làm decode chậm hơn rất nhiều.
+
+### 3.3 Có KV cache
+
+Engine tái sử dụng K/V cũ và chỉ tính phần mới. Tuy vậy:
+
+- Attention của token mới vẫn phải tham chiếu phần context phù hợp.
+- KV cache tiêu thụ VRAM đáng kể.
+- Context dài, batch lớn, nhiều concurrent sequence và model lớn đều làm áp lực bộ nhớ tăng.
+
+Vì vậy, KV cache đổi **compute lấy memory**; nó không biến attention thành “miễn phí”.
+
+### 3.4 KV cache trong một request và prefix cache giữa nhiều request
+
+Hai khái niệm liên quan nhưng không hoàn toàn giống nhau:
+
+- **Decode KV cache**: tái sử dụng K/V giữa các decoding step của cùng một request.
+- **Cross-request prefix caching**: tái sử dụng block K/V giữa nhiều request có chung prefix.
+
+vLLM gọi cơ chế thứ hai là **Automatic Prefix Caching (APC)**. Các KV block của prefix chung có thể được reuse nếu token prefix khớp. SGLang/RadixAttention và TensorRT-LLM cũng có cơ chế quản lý/reuse KV tương ứng.
+
+### 3.5 Khi KV/prefix cache hiệu quả
+
+- Nhiều request dùng chung system prompt dài.
+- Hỏi nhiều câu trên cùng một document.
+- Multi-turn conversation giữ nguyên lịch sử đầu.
+- Coding agent phân tích lặp lại cùng repository context.
+- Batch request có shared prefix.
+
+### 3.6 Khi ít hiệu quả
+
+- Prompt ngắn.
+- Prefix thay đổi ngay từ đầu.
+- Request phân tán qua nhiều engine không chia sẻ cache.
+- Cache bị eviction do thiếu VRAM.
+- Tokenization/model/adapter khác nhau.
+
+### 3.7 Ai quản lý
+
+KV cache được inference runtime hoặc provider quản lý. LiteLLM không thay thế KV cache ở tầng GPU.
+
+---
+
+## 4. Prompt cache và prefix cache
+
+### 4.1 Khái niệm
+
+Giả sử request có:
+
+```text
+[system prompt 10 KB]
+[company policy 100 KB]
+[tool definitions]
+[few-shot examples]
+[user question ngắn]
+```
+
+Nếu phần đầu giống nhau giữa nhiều request, provider có thể tái sử dụng computation của prefix đó. Model vẫn xử lý phần mới và vẫn sinh output mới.
+
+### 4.2 Nguyên tắc bố trí prompt
+
+```text
+Phần ổn định, lớn, dùng chung
+    system instructions
+    tool schemas
+    policies
+    examples
+    documents
+
+Phần biến động
+    user/session data
+    timestamp
+    câu hỏi hiện tại
+```
+
+Cache hit thường đòi hỏi prefix khớp chính xác. Chèn timestamp, request ID hoặc dữ liệu user ở đầu prompt có thể phá toàn bộ hit rate.
+
+### 4.3 OpenAI prompt caching
+
+Theo tài liệu OpenAI hiện tại:
+
+- Prompt caching tự động áp dụng cho prompt đủ điều kiện, từ 1.024 token.
+- Cache hit dựa trên exact prefix match.
+- `prompt_cache_key` có thể giúp route các request có prefix chung tới cache phù hợp.
+- Số token đọc cache xuất hiện trong usage details dưới trường `cached_tokens`.
+- Một số model/API hiện có thông tin cache write và retention riêng; cần xem tài liệu model đang dùng vì policy có thể thay đổi.
+
+Ví dụ:
+
+```python
+from openai import OpenAI
+
+client = OpenAI()
+
+response = client.responses.create(
+    model="YOUR_SUPPORTED_MODEL",
+    input=[
+        {
+            "role": "system",
+            "content": "LONG_STABLE_INSTRUCTIONS_AND_REFERENCE",
+        },
+        {"role": "user", "content": "Câu hỏi thay đổi theo từng request"},
+    ],
+    prompt_cache_key="support-policy-v3",
+)
+
+print(response.usage)
+```
+
+> `prompt_cache_key` hỗ trợ routing/matching; nó không phải response-cache key để trả lại nguyên output cũ.
+
+### 4.4 Anthropic prompt caching
+
+Anthropic hỗ trợ cache control ở các block nội dung:
+
+```python
+from anthropic import Anthropic
+
+client = Anthropic()
+
+response = client.messages.create(
+    model="YOUR_SUPPORTED_CLAUDE_MODEL",
+    max_tokens=500,
+    system=[
+        {
+            "type": "text",
+            "text": "LONG_STABLE_POLICY_OR_DOCUMENT",
+            "cache_control": {"type": "ephemeral"},
+        }
+    ],
+    messages=[
+        {"role": "user", "content": "Câu hỏi hiện tại"}
+    ],
+)
+
+print(response.usage)
+```
+
+Đặc điểm cần lưu ý:
+
+- Provider có cache write và cache read pricing.
+- TTL/cache breakpoint và model support phải kiểm tra theo tài liệu hiện hành.
+- Tài liệu Anthropic hiện mô tả TTL 5 phút mặc định và tùy chọn 1 giờ cho các trường hợp được hỗ trợ.
+- Cache hit không tạo conversation memory; application vẫn phải gửi hoặc quản lý context đúng cách.
+
+### 4.5 Gemini context caching
+
+Gemini có:
+
+- **Implicit caching** trên các model/API được hỗ trợ.
+- **Explicit caching** qua cached-content resource ở API phù hợp, cho phép quản lý TTL và tham chiếu lại một corpus lớn.
+
+Use case phù hợp:
+
+- Hỏi nhiều câu trên cùng video/document.
+- System instruction rất dài.
+- Phân tích lặp lại một codebase hoặc corpus.
+
+### 4.6 Provider prompt cache không phải gateway response cache
+
+| Thuộc tính | Provider prompt cache | Gateway response cache |
+|---|---|---|
+| Cache gì | Prefix computation/input tokens | Final response |
+| Provider có được gọi không | Có | Không khi hit |
+| Output có sinh mới không | Có | Không, trả output cũ |
+| Hỗ trợ câu gần nghĩa | Không mặc định | Có nếu semantic cache |
+| Phụ thuộc provider/model | Có | Ít hơn |
+| Nguy cơ stale final answer | Thấp hơn | Cao hơn |
+| Giảm output token cost | Không | Có khi hit |
+
+---
+
+## 5. Embedding cache
+
+### 5.1 Khái niệm
+
+```text
+text / image
+    -> embedding model
+    -> vector
+```
+
+Nếu cùng input, cùng preprocessing, cùng model và cùng version, việc tính lại vector thường là lãng phí.
+
+### 5.2 Cache key đúng
+
+Một embedding cache key nên bao gồm tối thiểu:
+
+```text
+hash(
+    normalized_input
+    + embedding_model
+    + model_revision
+    + dimensions
+    + preprocessing_version
+)
+```
+
+Chỉ hash raw text là chưa đủ. Khi đổi model hoặc preprocessing nhưng reuse vector cũ, vector space có thể không tương thích.
+
+### 5.3 Document embedding và query embedding
+
+- **Document embedding cache**: hit rate cao khi re-index/retry cùng corpus.
+- **Query embedding cache**: có ích khi câu hỏi lặp lại; exact query hit thường thấp hơn nếu người dùng diễn đạt đa dạng.
+
+### 5.4 Invalidation
+
+Invalidate hoặc đổi namespace khi:
+
+- Đổi embedding model.
+- Đổi vector dimension.
+- Đổi chunking/normalization.
+- Đổi language preprocessing.
+- Document content thay đổi.
+
+### 5.5 Không nhầm embedding cache với semantic cache
+
+- Embedding cache trả lại **vector** cho cùng input.
+- Semantic cache dùng vector để tìm **query gần nghĩa** rồi trả lại result/answer đã có.
+
+---
+
+## 6. Retrieval cache và RAG cache
+
+### 6.1 Pipeline RAG cơ bản
+
+```mermaid
+flowchart LR
+    Q["Question"] --> E["Query embedding"]
+    E --> S["Vector / keyword / hybrid search"]
+    S --> R["Top-k chunks"]
+    R --> P["Prompt assembly"]
+    P --> L["LLM generation"]
+```
+
+Có thể cache độc lập từng bước:
+
+1. Query embedding.
+2. Search results.
+3. Reranking results.
+4. Assembled context.
+5. Final answer.
+
+### 6.2 Retrieval cache key
+
+Không nên chỉ dùng query text. Key nên phản ánh:
+
+```text
+tenant
+corpus/index version
+query
+search mode
+filters
+top_k
+score threshold
+reranker model/version
+access-control scope
+```
+
+Ví dụ:
+
+```text
+rag:v4:tenant-42:corpus-2026-07-30:<sha256(canonical_query_and_filters)>
+```
+
+### 6.3 Invalidation theo version
+
+Cách an toàn và đơn giản:
+
+```text
+rag:v17:<hash>   # index version 17
+rag:v18:<hash>   # version mới tự tạo namespace mới
+```
+
+Không nhất thiết xóa toàn bộ key cũ ngay. TTL/eviction sẽ dọn dần, còn application chỉ đọc namespace mới.
+
+### 6.4 Khi retrieval cache nguy hiểm
+
+- ACL thay đổi nhưng key không có user/tenant scope.
+- Corpus cập nhật liên tục nhưng TTL quá dài.
+- Filter phụ thuộc thời gian mà key không chứa time bucket.
+- Search có personalization nhưng cache dùng chung.
+- Top-k chunks chứa dữ liệu nhạy cảm.
+
+### 6.5 Retrieval cache so với final-answer cache
+
+Retrieval cache vẫn cho phép model sinh câu trả lời mới dựa trên chunks cũ. Final-answer cache bỏ qua cả retrieval và generation. Vì vậy retrieval cache thường an toàn hơn khi muốn giữ câu trả lời linh hoạt nhưng giảm tải vector database.
+
+---
+
+## 7. Exact response cache
+
+### 7.1 Cách hoạt động
+
+```mermaid
+sequenceDiagram
+    participant C as "Client"
+    participant G as "Gateway"
+    participant R as "Redis / exact cache"
+    participant P as "Provider"
+
+    C->>G: "Request"
+    G->>G: "Canonicalize + hash"
+    G->>R: "GET cache key"
+    alt "Cache hit"
+        R-->>G: "Stored response"
+        G-->>C: "Cached response"
+    else "Cache miss"
+        R-->>G: "Miss"
+        G->>P: "LLM request"
+        P-->>G: "LLM response"
+        G->>R: "SET response + TTL"
+        G-->>C: "Fresh response"
+    end
+```
+
+### 7.2 Điều kiện hit
+
+Về mặt khái niệm, hai request phải giống nhau trên mọi trường ảnh hưởng output:
+
+- Provider/model/deployment.
+- Messages/input.
+- System/developer prompt.
+- Temperature, top_p, max tokens.
+- Seed nếu có.
+- Tools và tool choice.
+- Response format/schema.
+- Modalities/images/files.
+- Reasoning parameters.
+- Provider-specific optional parameters.
+- Tenant/policy/version nếu application yêu cầu isolation.
+
+### 7.3 Ví dụ hiệu quả
+
+Nếu 100 request tuần tự giống hệt, cache đã warm, TTL chưa hết và không bị eviction:
+
+```text
+1 request -> provider
+99 request -> cache hit
+```
+
+Đây không phải bảo đảm tuyệt đối. Concurrent cold requests có thể cùng miss nếu không có request coalescing/single-flight.
+
+### 7.4 Ưu điểm
+
+- Không gọi provider khi hit.
+- Không trả input/output token cost cho lần hit ở gateway tự quản.
+- Latency rất thấp.
+- Response ổn định, hữu ích cho test và retry idempotent.
+
+### 7.5 Nhược điểm
+
+- Hit rate thấp khi request có nhiều trường biến động.
+- Trả lại output cũ, kể cả khi `temperature > 0`.
+- Có thể che mất thay đổi model/prompt/policy.
+- Dễ lẫn tenant nếu namespace sai.
+- Streaming cần gateway hỗ trợ lưu/replay đúng protocol.
+
+---
+
+## 8. Semantic cache
+
+### 8.1 Cách hoạt động
+
+```mermaid
+flowchart TD
+    Q["Incoming query"] --> E["Create embedding"]
+    E --> V["Vector similarity search"]
+    V --> T{"Score vượt threshold?"}
+    T -- "Có" --> F{"Metadata / policy filters hợp lệ?"}
+    F -- "Có" --> H["Return cached answer"]
+    F -- "Không" --> L["Call RAG / LLM pipeline"]
+    T -- "Không" --> L
+    L --> W["Store query embedding + answer + metadata + TTL"]
+```
+
+Ví dụ:
+
+```text
+"How do I reset my password?"
+"I forgot my password. What should I do?"
+```
+
+Exact hash khác nhau, nhưng embedding có thể gần nhau.
+
+### 8.2 Dữ liệu nên lưu
+
+```json
+{
+  "query": "How do I reset my password?",
+  "query_embedding": [0.012, -0.031, 0.44],
+  "answer": "Use the password reset link...",
+  "tenant_id": "tenant-42",
+  "locale": "en",
+  "policy_version": "auth-policy-v8",
+  "corpus_version": "kb-2026-07-30",
+  "model": "model-alias",
+  "created_at": "2026-07-30T10:00:00Z",
+  "expires_at": "2026-07-30T10:30:00Z"
+}
+```
+
+### 8.3 Threshold không có giá trị “chuẩn” cho mọi hệ thống
+
+`0.8`, `0.9` hay `0.95` không thể áp dụng mù quáng vì score phụ thuộc:
+
+- Embedding model.
+- Distance metric.
+- Query distribution.
+- Ngôn ngữ.
+- Domain.
+- Preprocessing.
+- Mức độ rủi ro của câu trả lời sai.
+
+Cần tạo evaluation set gồm:
+
+- Positive pairs: hai câu thật sự tương đương.
+- Hard negatives: câu gần từ vựng nhưng khác intent.
+- Context-sensitive pairs.
+- Multi-lingual pairs nếu hệ thống đa ngôn ngữ.
+
+### 8.4 Semantic cache không chỉ là vector search
+
+Một production semantic cache cần:
+
+- Vector index.
+- Similarity threshold.
+- Metadata filtering.
+- TTL/eviction.
+- Tenant isolation.
+- Policy/corpus/model versioning.
+- Invalidation.
+- Metrics và audit.
+- Optional verification/reranking.
+
+### 8.5 False positive nguy hiểm hơn false negative
+
+- **False negative**: không hit cache dù có câu tương tự; tốn thêm tiền/latency.
+- **False positive**: dùng nhầm answer của câu không tương đương; trả kết quả sai.
+
+Với tài chính, y tế, pháp lý, quyền truy cập hoặc action-taking agent, ưu tiên precision cao; nhiều trường hợp nên tắt semantic final-answer cache.
+
+### 8.6 Semantic cache và context
+
+Hai câu user giống nhau không có nghĩa là request tương đương:
+
+```text
+User A: "Hủy đơn này" -> order A, tenant A
+User B: "Hủy đơn này" -> order B, tenant B
+```
+
+Embedding rất gần nhưng answer/action phải khác. Semantic key/filter phải chứa context có ảnh hưởng hoặc workload không được cache final answer.
+
+### 8.7 Hai mô hình semantic cache
+
+**A. Cache final answer**
+
+```text
+query -> semantic lookup -> answer cũ
+```
+
+Nhanh nhất nhưng rủi ro stale/context cao nhất.
+
+**B. Cache retrieval/reference**
+
+```text
+query -> semantic lookup -> chunks/reference cũ -> LLM sinh answer mới
+```
+
+Chậm hơn A nhưng linh hoạt và thường an toàn hơn.
+
+---
+
+## 9. Tool cache
+
+### 9.1 Khái niệm
+
+Agent thường gọi:
+
+- Weather API.
+- Search API.
+- Database query.
+- Pricing API.
+- Feature flag service.
+- Repository metadata.
+- Internal REST/GraphQL service.
+
+Tool cache lưu result của một invocation có thể tái sử dụng.
+
+### 9.2 Cache key
+
+```text
+tool_name
+tool_version
+canonical_arguments
+tenant/user scope
+permission scope
+upstream data version
+time bucket nếu dữ liệu thay đổi theo thời gian
+```
+
+Ví dụ:
+
+```text
+tool:weather:v2:Ho-Chi-Minh-City:2026-07-30T10:05Z
+```
+
+### 9.3 TTL theo tính chất dữ liệu
+
+| Tool/data | TTL gợi ý ban đầu | Ghi chú |
+|---|---:|---|
+| Weather hiện tại | 1–10 phút | Theo SLA upstream |
+| Exchange rate | Giây đến phút | Tùy use case |
+| Product catalog | Phút đến giờ | Event invalidation tốt hơn |
+| User permission | Rất ngắn | Revoke phải có hiệu lực nhanh |
+| Static country list | Ngày | Version hóa |
+| SQL analytics snapshot | Phút đến giờ | Gắn data watermark |
+| Order/payment state | Thường không cache hoặc TTL cực ngắn | State thay đổi và rủi ro cao |
+
+### 9.4 Không cache side effect như read result
+
+Không được coi các tool sau như read-only cache:
+
+- `send_email`
+- `charge_card`
+- `cancel_order`
+- `deploy`
+- `delete_file`
+
+Các action này cần **idempotency key**, transaction log hoặc deduplication semantics, không phải response cache thông thường.
+
+### 9.5 Cache error
+
+Có thể negative-cache lỗi ngắn hạn để chống stampede, nhưng:
+
+- Không cache auth/permission error quá lâu.
+- Phân biệt 404 ổn định với 500 tạm thời.
+- TTL lỗi phải ngắn.
+- Không biến outage 10 giây thành lỗi kéo dài 10 phút.
+
+---
+
+## 10. Memory cache và agent memory
+
+### 10.1 Working memory
+
+Ví dụ agent vừa chạy:
+
+```sql
+SELECT ...
+```
+
+và nhận 5.000 rows. Trong vài phút tiếp theo, nhiều bước cần dùng lại kết quả. Có thể lưu:
+
+```text
+agent:session:<id>:tool-result:<step-id>
+```
+
+Đây là working state có TTL, không phải semantic response cache.
+
+### 10.2 Short-term memory
+
+Scoped theo conversation/thread:
+
+- Messages.
+- Tool calls/results.
+- Current plan.
+- Pending approvals.
+- Checkpoint.
+
+### 10.3 Long-term memory
+
+Qua nhiều session:
+
+- User preference.
+- Stable fact.
+- Learned constraint.
+- Episodic record.
+- Project knowledge.
+
+### 10.4 Memory lifecycle
+
+```mermaid
+flowchart LR
+    I["Interaction"] --> W["Working state"]
+    W --> S["Session summary / checkpoint"]
+    S --> C{"Thông tin có đáng nhớ?"}
+    C -- "Không" --> X["Expire"]
+    C -- "Có" --> V["Validate + classify"]
+    V --> L["Long-term memory"]
+    L --> R["Retrieve khi có ngữ cảnh phù hợp"]
+```
+
+### 10.5 Quy tắc
+
+- Không biến mọi conversation thành long-term memory.
+- Không cache secret/PII nếu chưa có policy.
+- Memory write cần provenance và timestamp.
+- Memory retrieval cần tenant/user scope.
+- Cache hit không được hiểu là “model nhớ”.
+
+---
+
+## 11. LiteLLM cache architecture
+
+### 11.1 Vai trò của LiteLLM
+
+LiteLLM có thể chạy như:
+
+- Python SDK.
+- Router trong application.
+- OpenAI-compatible AI Gateway/Proxy trước nhiều provider.
+
+Ở vai trò gateway:
+
+```text
+Application
+    -> LiteLLM Proxy
+        -> OpenAI / Anthropic / Gemini / Azure / Bedrock / ...
+```
+
+LiteLLM response cache nằm trước provider. Khi hit, provider không nhận request.
+
+### 11.2 Luồng request
+
+```mermaid
+sequenceDiagram
+    participant A as "Application"
+    participant L as "LiteLLM Proxy"
+    participant C as "Cache backend"
+    participant P as "Provider"
+    participant PP as "Provider prompt cache"
+
+    A->>L: "OpenAI-compatible request"
+    L->>L: "Auth, policy, normalize, routing"
+    L->>L: "Build cache key / semantic query"
+    L->>C: "Lookup"
+    alt "LiteLLM cache hit"
+        C-->>L: "Cached final response"
+        L-->>A: "Return without provider call"
+    else "LiteLLM cache miss"
+        C-->>L: "Miss"
+        L->>P: "Forward request"
+        P->>PP: "Lookup shared prompt prefix"
+        PP-->>P: "Cached prefix hoặc miss"
+        P-->>L: "Fresh model response"
+        L->>C: "Store response + metadata + TTL"
+        L-->>A: "Return fresh response"
+    end
+```
+
+### 11.3 Cache backend LiteLLM hiện hỗ trợ
+
+Theo tài liệu LiteLLM:
+
+- In-memory cache.
+- Disk cache.
+- Redis cache.
+- Qdrant semantic cache.
+- Redis semantic cache.
+- Valkey semantic cache.
+- S3 bucket cache.
+- GCS bucket cache.
+
+Ngoài response caching, Proxy còn có cache cho virtual-key authentication để giảm database lookup; đó là cache khác với LLM response.
+
+### 11.4 Exact Redis cache
+
+```yaml
+model_list:
+  - model_name: assistant-model
+    litellm_params:
+      model: openai/YOUR_MODEL
+      api_key: os.environ/OPENAI_API_KEY
+
+litellm_settings:
+  cache: true
+  cache_params:
+    type: redis
+    host: os.environ/REDIS_HOST
+    port: 6379
+    password: os.environ/REDIS_PASSWORD
+    namespace: "ai-response:v3"
+    ttl: 600
+```
+
+Production notes:
+
+- Dùng TLS/ACL.
+- Quản lý connection pool.
+- Namespace theo environment và policy version.
+- Không hard-code credential.
+- Kiểm tra cache backend health.
+
+### 11.5 Qdrant semantic cache
+
+```yaml
+model_list:
+  - model_name: assistant-model
+    litellm_params:
+      model: openai/YOUR_CHAT_MODEL
+      api_key: os.environ/OPENAI_API_KEY
+
+  - model_name: cache-embedding
+    litellm_params:
+      model: openai/YOUR_EMBEDDING_MODEL
+      api_key: os.environ/OPENAI_API_KEY
+
+litellm_settings:
+  cache: true
+  cache_params:
+    type: qdrant-semantic
+    qdrant_semantic_cache_embedding_model: cache-embedding
+    qdrant_collection_name: ai_semantic_cache_v3
+    qdrant_semantic_cache_vector_size: 1536
+    similarity_threshold: 0.90
+```
+
+> `1536` và `0.90` chỉ là ví dụ. Vector size phải đúng với embedding model; threshold phải được hiệu chỉnh bằng evaluation data.
+
+### 11.6 Redis semantic cache
+
+```yaml
+model_list:
+  - model_name: assistant-model
+    litellm_params:
+      model: openai/YOUR_CHAT_MODEL
+
+  - model_name: cache-embedding
+    litellm_params:
+      model: openai/YOUR_EMBEDDING_MODEL
+
+litellm_settings:
+  cache: true
+  cache_params:
+    type: redis-semantic
+    redis_semantic_cache_embedding_model: cache-embedding
+    similarity_threshold: 0.90
+```
+
+Redis semantic mode cần vector-search capability/dependency phù hợp theo phiên bản và deployment. Kiểm tra tài liệu LiteLLM và Redis đang dùng, không suy ra rằng mọi Redis instance đều có vector search.
+
+### 11.7 Per-request cache controls
+
+LiteLLM docs mô tả các control:
+
+- `ttl`
+- `s-maxage`
+- `no-cache`
+- `no-store`
+- `namespace`
+
+Ví dụ qua OpenAI SDK trỏ tới Proxy:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    api_key="LITELLM_VIRTUAL_KEY",
+    base_url="http://localhost:4000/v1",
+)
+
+response = client.chat.completions.create(
+    model="assistant-model",
+    messages=[{"role": "user", "content": "Giải thích cache stampede"}],
+    extra_body={
+        "cache": {
+            "ttl": 300,
+            "namespace": "docs-v4",
+        }
+    },
+)
+```
+
+Với dữ liệu nhạy cảm hoặc action-dependent:
+
+```python
+extra_body={"cache": {"no-store": True}}
+```
+
+### 11.8 Cache key trong LiteLLM
+
+Mô hình khái niệm:
+
+```text
+cache_key = hash(canonical_relevant_request_parameters)
+```
+
+Không nên phụ thuộc vào một danh sách field tự suy đoán cố định vì implementation có thể thay đổi theo phiên bản. Tài liệu LiteLLM hiện nêu:
+
+- Cache key dùng các OpenAI-standard parameters.
+- Provider-specific optional parameters không nhất thiết được đưa vào key mặc định.
+- Có setting `enable_caching_on_provider_specific_optional_params` để đưa các tham số provider-specific vào cache key.
+- Khi cache hit, Proxy có thể trả `x-litellm-cache-key` trong response header.
+
+Ví dụ:
+
+```yaml
+litellm_settings:
+  cache: true
+  cache_params:
+    type: redis
+  enable_caching_on_provider_specific_optional_params: true
+```
+
+Điều cần kiểm thử:
+
+- Thay `model` có miss không?
+- Thay `temperature` có miss không?
+- Thay tools/schema có miss không?
+- Thay provider-specific reasoning option có miss không?
+- Alias model có thể route sang deployment khác nhưng dùng chung cache không?
+- Tenant/user nào chia sẻ cache?
+
+### 11.9 Virtual-key authentication cache
+
+LiteLLM Proxy có thể cache kết quả xác thực virtual key để không query database mỗi request. Đây là operational cache:
+
+```yaml
+litellm_settings:
+  cache: true
+  enable_redis_auth_cache: true
+  cache_params:
+    type: redis
+    host: os.environ/REDIS_HOST
+    port: 6379
+
+general_settings:
+  user_api_key_cache_ttl: 300
+```
+
+TTL quá dài làm revoke key chậm có hiệu lực. TTL quá ngắn làm tăng DB load.
+
+### 11.10 LiteLLM không thay thế provider cache
+
+Có thể dùng đồng thời:
+
+```text
+LiteLLM exact/semantic response cache
+    + OpenAI/Anthropic/Gemini prompt cache
+    + inference-engine KV cache
+```
+
+Trên LiteLLM miss, provider prompt cache vẫn có thể hit. Trên LiteLLM hit, request không đến provider.
+
+---
+
+## 12. LiteLLM so với gọi trực tiếp provider
+
+### 12.1 Luồng trực tiếp
+
+```text
+Application -> OpenAI/Anthropic/Gemini
+```
+
+Application vẫn có thể tận dụng prompt caching của provider. Nhưng nếu muốn exact/semantic final-response caching, application phải tự xây hoặc dùng dịch vụ khác.
+
+### 12.2 Luồng qua LiteLLM
+
+```text
+Application -> LiteLLM -> Provider
+```
+
+LiteLLM thêm:
+
+- OpenAI-compatible gateway.
+- Multi-provider abstraction.
+- Response caching.
+- Semantic caching.
+- Routing/fallback.
+- Central policy, key management, spend tracking và observability.
+
+### 12.3 Bảng so sánh
+
+| Tiêu chí | Gọi trực tiếp provider | Qua LiteLLM |
+|---|---|---|
+| Provider prompt cache | Có nếu provider/model hỗ trợ | Vẫn có trên cache miss |
+| Exact final-response cache | Tự xây | Có |
+| Semantic response cache | Tự xây | Có backend phù hợp |
+| Multi-provider interface | Tự tích hợp | Có |
+| Extra network hop | Không | Có |
+| Central routing/fallback | Tự xây | Có |
+| Cache policy tập trung | Tự xây | Có |
+| Operational complexity | Thấp ban đầu | Cao hơn |
+| Vendor abstraction | Thấp | Cao |
+| Debugging | Ít lớp hơn | Cần trace gateway + provider |
+
+### 12.4 Khi gọi trực tiếp hợp lý hơn
+
+- Một provider duy nhất.
+- Traffic nhỏ.
+- Chỉ cần provider prompt cache.
+- Latency cực nhạy với gateway hop.
+- Compliance không cho lưu response ngoài provider.
+- Team chưa muốn vận hành gateway/Redis/vector store.
+
+### 12.5 Khi LiteLLM hợp lý hơn
+
+- Nhiều provider/model.
+- Muốn central routing, fallback, budget, virtual key.
+- Nhiều application cần chung cache policy.
+- Repeated exact hoặc semantically similar workload lớn.
+- Cần theo dõi hit/miss/cost ở gateway.
+
+### 12.6 Ví dụ “100 request”
+
+**Direct provider với prompt cache:**
+
+```text
+100 request vẫn tới provider.
+Prefix có thể được tính giá/running cost thấp hơn khi cache hit.
+Mỗi request vẫn sinh output.
+```
+
+**LiteLLM exact response cache:**
+
+```text
+Request đầu miss -> provider.
+Các request giống hệt sau đó có thể hit -> không tới provider.
+```
+
+**LiteLLM semantic cache:**
+
+```text
+Các câu gần nghĩa có thể hit nếu vượt threshold và metadata/policy hợp lệ.
+Không nên diễn giải thành "chắc chắn 1 call + 99 hit".
+```
+
+---
+
+## 13. Các công cụ phổ biến khác
+
+### 13.1 LangChain Cache
+
+LangChain cung cấp các abstraction/integration để cache model call và embedding trong code application.
+
+Phù hợp khi:
+
+- Ứng dụng đã dùng LangChain/LangGraph.
+- Muốn cache nằm trong application.
+- Muốn compose cache với chain/agent.
+
+Điểm mạnh:
+
+- Tích hợp trực tiếp với model abstraction.
+- Có embedding cache wrapper.
+- Có ecosystem store/checkpointer.
+
+Điểm hạn chế:
+
+- Không tự động là gateway dùng chung cho mọi service.
+- API/package location thay đổi theo version; cần pin dependency.
+- Cache lifecycle gắn với application deployment nếu dùng in-process/local store.
+
+### 13.2 GPTCache
+
+GPTCache là thư viện chuyên semantic cache cho LLM query:
+
+```text
+query
+  -> embedding
+  -> vector similarity
+  -> evaluator
+  -> cached answer hoặc LLM
+```
+
+Điểm mạnh:
+
+- Tập trung vào semantic cache.
+- Có component cho embedding, vector store, similarity evaluation và storage.
+- Hữu ích để nghiên cứu/tùy biến policy.
+
+Điểm cần cân nhắc:
+
+- Repository tự ghi chú API có thể thay đổi và project phát triển nhanh.
+- README hiện khuyến nghị dùng generic get/set API thay vì chờ adapter cho mọi model mới.
+- Cần tự đánh giá độ phù hợp production, maintenance cadence và integration hiện tại.
+
+### 13.3 Redis LangCache
+
+Redis LangCache là dịch vụ semantic cache được quản lý:
+
+- Store/search LLM, RAG hoặc agent responses.
+- Semantic matching.
+- Threshold và attributes/filters.
+- TTL/eviction.
+- Metrics.
+- REST API và SDK.
+
+Phù hợp khi:
+
+- Muốn semantic-cache service chuyên dụng.
+- Không muốn tự quản lý vector index/embedding wiring ở mức thấp.
+- Đã dùng Redis ecosystem.
+
+Phân biệt:
+
+- **Redis tự quản + vector search/RedisVL**: team quản lý index, schema, embeddings.
+- **Redis LangCache**: managed semantic-cache product/API.
+
+### 13.4 Helicone
+
+Helicone thiên về AI gateway và observability, đồng thời có exact response caching ở edge.
+
+Theo tài liệu hiện tại:
+
+- Bật qua `Helicone-Cache-Enabled`.
+- TTL dùng `Cache-Control`.
+- Có cache bucket cho nhiều output của cùng request.
+- Có cache seed/namespace.
+- Có thể ignore một số key khi tạo cache key.
+
+Điểm mạnh:
+
+- Observability, logging, analytics và caching trong một lớp.
+- Edge cache phù hợp traffic phân tán địa lý.
+- Tiện cho development/testing và repeated exact requests.
+
+Điểm cần lưu ý:
+
+- Ignore key sai có thể gộp hai request không tương đương.
+- Response lưu ở hạ tầng gateway; phải review data policy.
+- Exact response cache không thay semantic cache.
+
+### 13.5 Portkey
+
+Portkey là AI gateway với:
+
+- Simple/exact cache.
+- Semantic cache.
+- Routing, fallback, retry.
+- Guardrails và observability.
+
+Theo tài liệu hiện tại:
+
+- Simple cache dùng exact-match request.
+- Semantic cache dùng embedding/similarity và có availability tùy offering/deployment.
+- Có cache-status header và force-refresh.
+- Open-source gateway có thể dùng in-memory hoặc Redis cho persistent exact caching; semantic mode có phạm vi cung cấp riêng.
+
+Điểm cần lưu ý:
+
+- Semantic matching behavior và field nào tham gia matching phải được kiểm tra kỹ.
+- Nếu system message hoặc context không tham gia semantic comparison như mong đợi, có thể reuse sai response.
+
+### 13.6 OpenRouter
+
+OpenRouter chủ yếu là multi-provider routing layer. Có hai cơ chế cần phân biệt:
+
+1. **Provider prompt caching**: OpenRouter forward/normalize cache controls và dùng sticky routing để tăng khả năng request quay lại cùng provider endpoint.
+2. **OpenRouter response caching**: tài liệu hiện mô tả exact response caching ở gateway đang ở trạng thái beta.
+
+Đặc điểm response caching hiện tại:
+
+- Model-agnostic exact cache.
+- Scoped theo API key.
+- Key xét model, endpoint, streaming mode và request body cùng các discriminator được tài liệu nêu.
+- TTL có thể cấu hình trong giới hạn hỗ trợ.
+- Cache hit không tới provider.
+- Không có request coalescing cho concurrent cold miss theo tài liệu hiện tại.
+
+Do đó, nhận định cũ “OpenRouter không tập trung response cache” cần cập nhật: OpenRouter vẫn mạnh về routing/provider access, nhưng nay cũng có gateway response caching. Đây không phải semantic response cache như Redis LangCache/GPTCache/LiteLLM semantic mode.
+
+### 13.7 vLLM, SGLang và TensorRT-LLM
+
+Nhóm này là inference engine, không phải application response-cache gateway.
+
+| Tool | Trọng tâm cache |
+|---|---|
+| vLLM | Paged KV cache, Automatic Prefix Caching |
+| SGLang | RadixAttention/prefix reuse, efficient serving |
+| TensorRT-LLM | KV cache management/reuse, NVIDIA-optimized inference |
+
+Chúng phù hợp khi tự host model. Chúng không thay thế Redis response cache, RAG cache hoặc agent memory.
+
+### 13.8 So sánh nhanh ecosystem
+
+| Công cụ | Exact response | Semantic response | Gateway | Multi-provider | Provider prompt-cache support | Trọng tâm |
+|---|---:|---:|---:|---:|---:|---|
+| LiteLLM | Có | Có | Có | Có | Pass-through/integration | Gateway đa provider |
+| LangChain cache | Có qua integration | Có qua integration phù hợp | Không | Qua model integrations | Có qua provider integration | Application framework |
+| GPTCache | Có thể cấu hình | Có | Không phải trọng tâm | Adapter/get-set | Không phải trọng tâm | Semantic cache library |
+| Redis LangCache | Exact/hybrid theo API | Có | Không phải full AI gateway | Model-agnostic | Không | Managed semantic cache |
+| Helicone | Có | Không phải trọng tâm | Có | Có | Có/quan sát usage | Observability + gateway |
+| Portkey | Có | Có | Có | Có | Có | Enterprise AI gateway |
+| OpenRouter | Có, beta | Không phải semantic response cache | Có | Có | Có + sticky routing | Provider/model routing |
+| vLLM | Không | Không | OpenAI-compatible serving, không phải response-cache gateway | Self-host model | Prefix/KV ở engine | Inference |
+
+> Tính năng và licensing/plan thay đổi nhanh. Luôn kiểm tra release/docs của phiên bản triển khai.
+
+---
+
+## 14. Kiến trúc production nhiều tầng
+
+### 14.1 Reference architecture
+
+```mermaid
+flowchart TB
+    Client["Web / Mobile / IDE / Service"]
+    API["Application API"]
+    Agent["Agent orchestrator"]
+    Policy["Auth, tenant, policy, guardrails"]
+    Exact["L1 exact cache: in-memory"]
+    Redis["L2 exact/tool/working cache: Redis"]
+    Semantic["Semantic cache: Redis LangCache / Qdrant"]
+    Embed["Embedding cache"]
+    Retrieval["RAG retrieval + reranking"]
+    Vector["Vector DB / search index"]
+    Gateway["LiteLLM / AI Gateway"]
+    Provider["OpenAI / Anthropic / Gemini / self-hosted"]
+    Prompt["Provider prompt cache"]
+    Engine["Inference engine"]
+    KV["GPU KV / prefix cache"]
+    Memory["Long-term memory / checkpoint store"]
+    Obs["Metrics, traces, audit"]
+
+    Client --> API --> Policy --> Agent
+    Agent --> Exact
+    Exact --> Redis
+    Redis --> Semantic
+    Semantic --> Retrieval
+    Retrieval --> Embed
+    Retrieval --> Vector
+    Agent --> Gateway
+    Gateway --> Provider
+    Provider --> Prompt
+    Provider --> Engine --> KV
+    Agent <--> Memory
+
+    API -.-> Obs
+    Agent -.-> Obs
+    Redis -.-> Obs
+    Semantic -.-> Obs
+    Gateway -.-> Obs
+    Provider -.-> Obs
+```
+
+### 14.2 Request path khuyến nghị
+
+```mermaid
+flowchart TD
+    S["Receive request"] --> A["Authenticate + resolve tenant/policy"]
+    A --> N["Normalize request without losing semantics"]
+    N --> B{"Cache allowed?"}
+    B -- "Không" --> P["Run fresh pipeline"]
+    B -- "Có" --> X["Exact cache lookup"]
+    X --> XH{"Exact hit?"}
+    XH -- "Có" --> V1["Validate entry metadata/version"]
+    V1 --> O1["Return cached response"]
+    XH -- "Không" --> Q{"Semantic cache allowed?"}
+    Q -- "Không" --> P
+    Q -- "Có" --> SM["Semantic lookup + filters"]
+    SM --> SH{"High-confidence hit?"}
+    SH -- "Có" --> V2["Optional verifier / policy check"]
+    V2 --> O2["Return cached response"]
+    SH -- "Không" --> P
+    P --> W["Store eligible result"]
+    W --> O3["Return fresh response"]
+```
+
+### 14.3 Cache stampede và single-flight
+
+Cold key có thể nhận 100 request cùng lúc:
+
+```text
+100 GET miss
+100 provider calls
+100 writes
+```
+
+Mitigation:
+
+- Distributed lock có timeout.
+- Single-flight/request coalescing.
+- Stale-while-revalidate.
+- Probabilistic early refresh.
+- Jitter TTL.
+- Pre-warm hot keys.
+
+```mermaid
+sequenceDiagram
+    participant R1 as "Request 1"
+    participant R2 as "Request 2"
+    participant C as "Cache + single-flight"
+    participant P as "Provider"
+
+    R1->>C: "Lookup key K"
+    C-->>R1: "Miss; leader"
+    R2->>C: "Lookup key K"
+    C-->>R2: "Miss; join in-flight K"
+    R1->>P: "One provider call"
+    P-->>R1: "Response"
+    R1->>C: "Store + release"
+    C-->>R2: "Reuse completed response"
+```
+
+---
+
+## 15. Ví dụ code
+
+Các ví dụ dưới đây minh họa pattern. Hãy pin version thư viện và đọc API reference của version thực tế trước khi dùng production.
+
+### 15.1 Canonical exact-response cache với Redis
+
+```python
+import hashlib
+import json
+import os
+from typing import Any
+
+import redis
+from openai import OpenAI
+
+redis_client = redis.Redis.from_url(
+    os.environ["REDIS_URL"],
+    decode_responses=True,
+)
+llm = OpenAI()
+
+
+def canonical_json(value: Any) -> str:
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+
+
+def cache_key(*, tenant_id: str, policy_version: str, request: dict) -> str:
+    envelope = {
+        "schema": "llm-response-cache-v3",
+        "tenant_id": tenant_id,
+        "policy_version": policy_version,
+        "request": request,
+    }
+    digest = hashlib.sha256(canonical_json(envelope).encode("utf-8")).hexdigest()
+    return f"llm:response:v3:{digest}"
+
+
+def cached_chat(
+    *,
+    tenant_id: str,
+    policy_version: str,
+    model: str,
+    messages: list[dict],
+    temperature: float = 0,
+    ttl_seconds: int = 300,
+) -> dict:
+    request = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+    }
+    key = cache_key(
+        tenant_id=tenant_id,
+        policy_version=policy_version,
+        request=request,
+    )
+
+    cached = redis_client.get(key)
+    if cached is not None:
+        result = json.loads(cached)
+        result["_cache"] = {"status": "hit", "key": key}
+        return result
+
+    response = llm.chat.completions.create(**request)
+    result = response.model_dump()
+
+    redis_client.set(key, canonical_json(result), ex=ttl_seconds)
+    result["_cache"] = {"status": "miss", "key": key}
+    return result
+```
+
+Production additions:
+
+- Lock/single-flight.
+- Error policy.
+- Encryption/data classification.
+- Size limit/compression.
+- Streaming reconstruction.
+- Tag/index để invalidation.
+- Metrics.
+
+### 15.2 Tool cache decorator với TTL
+
+```python
+import functools
+import hashlib
+import json
+from typing import Callable
+
+
+def ttl_tool_cache(
+    redis_client,
+    *,
+    tool_name: str,
+    tool_version: str,
+    ttl_seconds: int,
+):
+    def decorate(fn: Callable):
+        @functools.wraps(fn)
+        def wrapper(*, tenant_id: str, **kwargs):
+            payload = {
+                "tool": tool_name,
+                "version": tool_version,
+                "tenant_id": tenant_id,
+                "args": kwargs,
+            }
+            raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+            key = f"tool-cache:{hashlib.sha256(raw.encode()).hexdigest()}"
+
+            cached = redis_client.get(key)
+            if cached is not None:
+                return json.loads(cached)
+
+            result = fn(tenant_id=tenant_id, **kwargs)
+            redis_client.set(
+                key,
+                json.dumps(result),
+                ex=ttl_seconds,
+            )
+            return result
+
+        return wrapper
+    return decorate
+```
+
+Không dùng decorator này cho tool có side effect.
+
+### 15.3 Embedding cache với LangChain
+
+```python
+from langchain_classic.embeddings import CacheBackedEmbeddings
+from langchain_classic.storage import LocalFileStore
+from langchain_openai import OpenAIEmbeddings
+
+underlying = OpenAIEmbeddings(model="YOUR_EMBEDDING_MODEL")
+store = LocalFileStore("./embedding-cache/")
+
+cached_embeddings = CacheBackedEmbeddings.from_bytes_store(
+    underlying,
+    store,
+    namespace="YOUR_EMBEDDING_MODEL:preprocess-v2",
+    query_embedding_cache=True,
+)
+
+vector = cached_embeddings.embed_query("AI cache là gì?")
+```
+
+`LocalFileStore` phù hợp local/dev. Production thường dùng shared store và policy backup/eviction phù hợp.
+
+### 15.4 Retrieval cache với index version
+
+```python
+import hashlib
+import json
+
+
+def retrieval_cache_key(
+    *,
+    tenant_id: str,
+    index_version: str,
+    query: str,
+    filters: dict,
+    top_k: int,
+) -> str:
+    payload = {
+        "tenant_id": tenant_id,
+        "index_version": index_version,
+        "query": query,
+        "filters": filters,
+        "top_k": top_k,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(raw.encode()).hexdigest()
+    return f"rag:retrieval:{index_version}:{digest}"
+```
+
+### 15.5 Semantic cache với Qdrant — skeleton
+
+```python
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from qdrant_client import QdrantClient
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchValue,
+    PointStruct,
+    VectorParams,
+)
+
+COLLECTION = "semantic_cache_v3"
+VECTOR_SIZE = 1536  # Phải khớp embedding model thực tế.
+THRESHOLD = 0.90    # Phải hiệu chỉnh bằng eval set.
+
+qdrant = QdrantClient(url="QDRANT_URL", api_key="QDRANT_API_KEY")
+
+
+def ensure_collection() -> None:
+    if not qdrant.collection_exists(COLLECTION):
+        qdrant.create_collection(
+            collection_name=COLLECTION,
+            vectors_config=VectorParams(
+                size=VECTOR_SIZE,
+                distance=Distance.COSINE,
+            ),
+        )
+
+
+def lookup_semantic_cache(
+    *,
+    query_vector: list[float],
+    tenant_id: str,
+    policy_version: str,
+):
+    result = qdrant.query_points(
+        collection_name=COLLECTION,
+        query=query_vector,
+        query_filter=Filter(
+            must=[
+                FieldCondition(
+                    key="tenant_id",
+                    match=MatchValue(value=tenant_id),
+                ),
+                FieldCondition(
+                    key="policy_version",
+                    match=MatchValue(value=policy_version),
+                ),
+            ]
+        ),
+        limit=1,
+        with_payload=True,
+    )
+
+    if not result.points:
+        return None
+
+    best = result.points[0]
+    if best.score < THRESHOLD:
+        return None
+
+    return {
+        "answer": best.payload["answer"],
+        "score": best.score,
+        "cache_id": str(best.id),
+    }
+
+
+def store_semantic_cache(
+    *,
+    query: str,
+    query_vector: list[float],
+    answer: str,
+    tenant_id: str,
+    policy_version: str,
+) -> None:
+    qdrant.upsert(
+        collection_name=COLLECTION,
+        points=[
+            PointStruct(
+                id=str(uuid4()),
+                vector=query_vector,
+                payload={
+                    "query": query,
+                    "answer": answer,
+                    "tenant_id": tenant_id,
+                    "policy_version": policy_version,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+        ],
+    )
+```
+
+Production cần bổ sung expiry filter/deletion, corpus/model version, ACL scope, payload indexes, size limit, audit và optional verifier.
+
+### 15.6 LiteLLM Proxy exact cache request
+
+```bash
+curl "http://localhost:4000/v1/chat/completions" \
+  -H "Authorization: Bearer LITELLM_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "assistant-model",
+    "messages": [
+      {"role": "user", "content": "Explain semantic caching"}
+    ],
+    "temperature": 0,
+    "cache": {
+      "ttl": 300,
+      "namespace": "knowledge-v4"
+    }
+  }'
+```
+
+Gửi lại request giống hệt trong TTL để quan sát hit header/latency.
+
+### 15.7 OpenRouter response cache — request minh họa
+
+```bash
+curl "https://openrouter.ai/api/v1/chat/completions" \
+  -H "Authorization: Bearer OPENROUTER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "X-OpenRouter-Cache: true" \
+  -H "X-OpenRouter-Cache-TTL: 300" \
+  -d '{
+    "model": "PROVIDER/MODEL",
+    "messages": [
+      {"role": "user", "content": "Explain exact response caching"}
+    ],
+    "temperature": 0
+  }'
+```
+
+Tính năng này được tài liệu OpenRouter đánh dấu beta tại thời điểm cập nhật tài liệu này.
+
+### 15.8 Stale-while-revalidate — pseudocode
+
+```python
+entry = cache.get(key)
+
+if entry and entry.age < fresh_for:
+    return entry.value
+
+if entry and entry.age < max_age:
+    enqueue_background_refresh(key)
+    return entry.value
+
+value = recompute()
+cache.set(key, value)
+return value
+```
+
+Phù hợp dữ liệu có thể stale trong khoảng cho phép; không phù hợp state/action cần freshness nghiêm ngặt.
+
+---
+
+## 16. Thiết kế cache policy
+
+### 16.1 Policy theo loại request
+
+| Request class | Exact cache | Semantic cache | TTL | Ghi chú |
+|---|---:|---:|---:|---|
+| Public FAQ tĩnh | Có | Có | Phút–giờ | Version theo KB |
+| RAG trên docs nội bộ | Có | Có thận trọng | Phút | Tenant + ACL + corpus version |
+| Code explanation trên commit cố định | Có | Có | Phút–ngày | Key phải có commit SHA |
+| Live operational status | Có thể | Thường không | Giây | Gắn data watermark |
+| Personalized recommendation | Có theo user | Rủi ro | Ngắn | Context-rich key |
+| Financial quote | Rất ngắn/không | Không | Giây | Source timestamp |
+| Permission decision | Rất ngắn/không | Không | Giây | Revoke semantics |
+| Tool side effect | Không | Không | — | Dùng idempotency |
+| Creative generation | Optional bucket | Thường không | Ngắn | User mong diversity |
+
+### 16.2 TTL
+
+TTL nên xuất phát từ **freshness budget**, không từ con số tiện tay:
+
+```text
+TTL <= thời gian tối đa business chấp nhận dữ liệu cũ
+```
+
+TTL cũng cần xét:
+
+- Update frequency.
+- Cost recompute.
+- Error impact.
+- Traffic.
+- Storage pressure.
+- Regulatory requirement.
+
+### 16.3 Invalidation strategies
+
+1. **TTL expiration** — đơn giản, eventual freshness.
+2. **Versioned namespace** — đổi prompt/model/corpus/policy version.
+3. **Event-driven invalidation** — xóa key/tag khi source thay đổi.
+4. **Tag-based invalidation** — một document thay đổi xóa các entry liên quan.
+5. **Generational cache** — application chỉ đọc generation mới.
+6. **Manual purge/force refresh** — vận hành và incident response.
+
+### 16.4 Cache admission
+
+Không phải response nào cũng nên lưu. Có thể chỉ lưu khi:
+
+- Success.
+- Response đã qua validation.
+- Không chứa sensitive data ngoài policy.
+- Request được đánh dấu cacheable.
+- Latency/cost vượt ngưỡng đáng cache.
+- Answer không dựa trên volatile state.
+- Output không có tool side effect.
+
+### 16.5 Eviction
+
+Các policy phổ biến:
+
+- LRU — least recently used.
+- LFU — least frequently used.
+- TTL.
+- Size-based.
+- Cost-aware: ưu tiên giữ entry đắt để recompute.
+- Quality-aware: chỉ giữ answer đã xác nhận.
+
+### 16.6 Negative caching
+
+Cache “not found” hoặc failure ngắn hạn để giảm tải, nhưng key phải chứa scope và TTL rất thận trọng.
+
+### 16.7 Cache warming
+
+Precompute:
+
+- Top FAQ.
+- Hot documents.
+- Common tool calls.
+- Shared long prompt prefix.
+
+Không warm dữ liệu không có demand hoặc nhạy cảm.
+
+---
+
+## 17. Observability và đo hiệu quả
+
+### 17.1 Metrics cốt lõi
+
+```text
+cache_requests_total
+cache_hits_total
+cache_misses_total
+cache_hit_ratio
+cache_lookup_latency_ms
+cache_write_latency_ms
+cache_entry_bytes
+cache_evictions_total
+cache_errors_total
+provider_calls_avoided_total
+input_tokens_avoided_total
+output_tokens_avoided_total
+semantic_similarity_score
+semantic_false_positive_rate
+stale_response_rate
+```
+
+### 17.2 Hit ratio
+
+```text
+hit_ratio = hits / (hits + misses)
+```
+
+Hit ratio cao không tự động tốt. Có thể cao vì threshold semantic quá lỏng và đang trả sai.
+
+### 17.3 Cost model đơn giản
+
+Với exact response cache:
+
+```text
+Savings
+≈ hits × average_provider_cost
+  - cache_storage_cost
+  - cache_lookup_cost
+  - operational_cost
+```
+
+Với semantic cache:
+
+```text
+Savings
+≈ semantic_hits × avoided_pipeline_cost
+  - embedding_cost
+  - vector_search_cost
+  - verification_cost
+  - error_cost
+```
+
+### 17.4 Latency
+
+Đo riêng:
+
+- P50/P95/P99 cache lookup.
+- Cache hit end-to-end.
+- Cache miss overhead.
+- Provider latency.
+- Embedding + vector search latency.
+- Lock wait/single-flight wait.
+
+### 17.5 Logging
+
+Nên log metadata, không log secret/raw content mặc định:
+
+```json
+{
+  "cache_layer": "semantic-response",
+  "status": "hit",
+  "tenant_hash": "hashed-tenant-id",
+  "namespace": "kb-v17",
+  "key_hash_prefix": "b7c3a4d1",
+  "similarity": 0.943,
+  "entry_age_seconds": 84,
+  "policy_version": "support-v8",
+  "provider_call_avoided": true
+}
+```
+
+### 17.6 Provider prompt-cache metrics
+
+Theo provider/API, quan sát:
+
+- Cached input tokens.
+- Cache creation/write tokens.
+- Cache read tokens.
+- Effective discount.
+- Time-to-first-token.
+
+Không suy ra provider cache hit chỉ từ việc request nhanh hơn.
+
+### 17.7 Benchmark đúng cách
+
+Không có một con số benchmark chung như “cache luôn nhanh hơn 20x” áp dụng cho mọi hệ thống. Kết quả phụ thuộc region, network, payload size, model, backend, concurrency và hit distribution.
+
+Một benchmark có thể tái lập nên tách ít nhất các kịch bản:
+
+| Kịch bản | Mục tiêu |
+|---|---|
+| Exact warm hit | Đo overhead thấp nhất của cache |
+| Exact cold miss | Đo overhead gateway/cache thêm vào provider call |
+| Semantic warm hit | Đo embedding + vector search + optional verification |
+| Semantic miss | Đo overhead trước full pipeline |
+| Concurrent cold miss | Phát hiện stampede và hiệu quả single-flight |
+| Entry lớn/streaming | Đo serialization, transfer và replay |
+| Cache-backend degraded | Đo timeout, fail-open/fail-closed |
+
+Protocol tối thiểu:
+
+1. Pin version model, gateway, cache backend và client.
+2. Chạy cùng region/network path.
+3. Tách warm-up khỏi sample đo.
+4. Báo P50/P95/P99, không chỉ average.
+5. Ghi concurrency, request size, input/output tokens và hit ratio.
+6. Đo cả quality với semantic cache, không chỉ latency.
+7. So sánh tổng chi phí gồm embedding, vector search, storage và operations.
+8. Lặp lại sau khi thay prompt/model/corpus vì hit pattern có thể đổi.
+
+Ví dụ ma trận kết quả cần thu thập:
+
+```text
+scenario, concurrency, hit_rate, p50_ms, p95_ms, p99_ms,
+provider_calls, input_tokens, output_tokens, cache_errors,
+semantic_false_positives, estimated_cost
+```
+
+---
+
+## 18. Bảo mật, riêng tư và multi-tenancy
+
+### 18.1 Các rủi ro chính
+
+- Cross-tenant cache leak.
+- Cache poisoning.
+- Prompt/response chứa PII hoặc secret.
+- Stale authorization.
+- Insecure Redis/Qdrant endpoint.
+- Raw cache key làm lộ prompt.
+- Backup/snapshot giữ dữ liệu lâu hơn TTL ứng dụng.
+- Semantic match bỏ qua access scope.
+
+### 18.2 Tenant isolation
+
+Các lựa chọn:
+
+- Namespace/key prefix theo tenant.
+- Separate database/collection.
+- Metadata filter bắt buộc.
+- Separate encryption key.
+- Không shared cache cho workload nhạy cảm.
+
+Defense in depth:
+
+```text
+tenant in cache key
++ tenant filter in vector query
++ tenant check trên payload trả về
+```
+
+### 18.3 Hash không phải encryption
+
+SHA-256 của prompt giúp key gọn và tránh raw prompt trong tên key, nhưng value vẫn có thể chứa dữ liệu nhạy cảm. Hash input dễ đoán cũng có thể bị dictionary attack.
+
+### 18.4 Encryption
+
+- TLS in transit.
+- Encryption at rest.
+- Secret manager cho credential.
+- ACL tối thiểu.
+- Key rotation.
+- Review backup/replication.
+
+### 18.5 Cache poisoning
+
+Mitigation:
+
+- Chỉ cache response success đã validate.
+- Namespace theo prompt/policy/model version.
+- Không để user tự chọn namespace dùng chung tùy ý.
+- Validate schema khi read.
+- Ký/ghi provenance nếu cần.
+- Rate limit write.
+- Quarantine entry bị report.
+
+### 18.6 Data retention
+
+TTL logical không đủ nếu:
+
+- Snapshot/backup lưu lâu hơn.
+- Logs chứa prompt/response.
+- Replicas giữ data.
+- Managed gateway có retention riêng.
+
+Review data path end-to-end.
+
+---
+
+## 19. Best practices
+
+1. **Tách rõ cache layer.** Đặt tên metrics/key/schema theo `embedding`, `retrieval`, `response`, `tool`, `auth` và `memory`.
+2. **Version mọi dependency ảnh hưởng semantics.** Prompt, model alias, embedding, corpus, policy, tool schema.
+3. **Canonicalize có chủ đích.** Sort JSON keys nhưng không loại field ảnh hưởng output.
+4. **Static-first prompt layout.** Đặt instructions/tools/documents ổn định trước phần biến động để tăng provider prefix hit.
+5. **Dùng exact cache trước semantic cache.** Exact rẻ và chính xác hơn.
+6. **Semantic cache phải có metadata filters.** Tenant, locale, policy, corpus, user scope.
+7. **Đánh giá threshold bằng dataset thật.** Tối ưu precision trước hit rate trong domain rủi ro.
+8. **TTL theo freshness budget.**
+9. **Có bypass và force-refresh.**
+10. **Chống stampede.** Single-flight, lock timeout, stale-while-revalidate, jitter.
+11. **Không cache side effects.** Dùng idempotency/deduplication.
+12. **Không cache error bừa bãi.**
+13. **Giới hạn kích thước entry.** Response/tool output lớn có thể làm Redis chậm và tốn memory.
+14. **Đo cả quality.** Hit ratio không đủ.
+15. **Test cache key contract.** Mọi field ảnh hưởng output phải gây miss khi thay đổi.
+16. **Fail-open có cân nhắc.** Cache outage thường không nên làm toàn bộ AI API outage, nhưng bypass phải có rate/cost protection.
+17. **Không coi cache là source of truth.**
+18. **Xử lý streaming riêng.** Chỉ bật nếu gateway hỗ trợ record/replay đúng.
+19. **Warm có chọn lọc.**
+20. **Document ownership.** Ai có quyền đổi TTL, threshold, purge và namespace.
+
+---
+
+## 20. Anti-patterns
+
+### 20.1 Dùng chỉ prompt text làm key
+
+Sai vì bỏ qua model, tool, schema, tenant, policy và parameters.
+
+### 20.2 Semantic cache không filter tenant
+
+Có thể trả dữ liệu của user/tenant khác dù query gần nghĩa.
+
+### 20.3 Đặt timestamp ở đầu system prompt
+
+Làm provider prefix cache miss liên tục.
+
+### 20.4 TTL “vĩnh viễn”
+
+Model/prompt/corpus thay đổi nhưng answer cũ vẫn sống.
+
+### 20.5 Dùng similarity threshold từ blog
+
+Threshold không được calibrate bằng data thật.
+
+### 20.6 Cache permission/auth quá lâu
+
+Revoke chậm có hiệu lực.
+
+### 20.7 Cache tool có side effect
+
+Nhầm response cache với idempotency.
+
+### 20.8 Bỏ qua concurrent miss
+
+Benchmark tuần tự cho kết quả đẹp nhưng production bị stampede.
+
+### 20.9 Coi prompt cache như response cache
+
+Provider vẫn được gọi và vẫn sinh output; cost/latency model khác.
+
+### 20.10 Coi memory như cache
+
+Eviction có thể làm mất state quan trọng.
+
+### 20.11 Chia sẻ cache giữa model alias không kiểm soát
+
+Alias route sang model/provider khác nhưng key không đổi, dẫn đến trả response không đúng expectation.
+
+### 20.12 Cache mọi output sáng tạo
+
+User thấy câu trả lời lặp lại, mất diversity dù temperature cao.
+
+### 20.13 Không có purge
+
+Khi incident/poisoned entry xảy ra, team không thể xóa nhanh.
+
+### 20.14 Log raw prompt và cache value
+
+Tạo một data-leak path mới.
+
+### 20.15 Dùng cache để che pipeline chậm
+
+Cache miss path vẫn yếu; traffic mới hoặc eviction sẽ gây sự cố.
+
+---
+
+## 21. Decision matrix
+
+### 21.1 Chọn lớp cache
+
+| Nhu cầu | Lựa chọn đầu tiên | Lựa chọn bổ sung |
+|---|---|---|
+| Tự host model, shared prompt dài | KV/prefix cache của vLLM/SGLang/TensorRT-LLM | Gateway response cache |
+| Gọi OpenAI/Anthropic/Gemini với prefix dài | Provider prompt cache | Exact response cache nếu output reuse được |
+| Re-index corpus nhiều lần | Embedding cache | Incremental indexing |
+| Query RAG lặp lại | Retrieval cache | Semantic final-answer cache thận trọng |
+| Request giống hệt, deterministic | Exact response cache | L1 memory + L2 Redis |
+| FAQ diễn đạt đa dạng | Semantic cache | Exact cache trước semantic |
+| Tool/API dữ liệu ổn định | Tool cache TTL | Event invalidation |
+| Agent cần resume | Checkpoint/working memory | Tool-result cache |
+| Nhớ user qua session | Long-term memory | Retrieval/indexing |
+
+### 21.2 Chọn sản phẩm
+
+| Điều kiện | Gợi ý |
+|---|---|
+| Multi-provider, self-hosted gateway, cần exact + semantic | LiteLLM + Redis/Qdrant |
+| Đã dùng LangChain và cache chỉ phục vụ một app | LangChain cache/store integrations |
+| Muốn tùy biến sâu semantic cache library | GPTCache hoặc custom Qdrant/RedisVL |
+| Muốn managed semantic cache API | Redis LangCache |
+| Observability/gateway edge exact cache là trọng tâm | Helicone |
+| Enterprise gateway có cache/routing/guardrails | Portkey |
+| Muốn access/routing nhiều model/provider | OpenRouter; thêm response cache beta khi phù hợp |
+| Tự host inference | vLLM/SGLang/TensorRT-LLM; thêm application/gateway cache riêng |
+
+### 21.3 Redis hay Qdrant
+
+| Tiêu chí | Redis | Qdrant |
+|---|---|---|
+| Exact KV cache | Rất phù hợp | Không phải use case chính |
+| TTL native | Mạnh | Cần thiết kế expiry/deletion/filter phù hợp |
+| Vector search | Có với capability/module/product phù hợp | Core capability |
+| Tool/session cache | Rất phù hợp | Không phải lựa chọn đầu |
+| Semantic cache | RedisVL/LangCache/LiteLLM integration | Rất phù hợp |
+| Metadata filter | Có | Mạnh |
+| Latency KV | Rất thấp | Không thay Redis KV |
+| Một hệ thống cho exact + state | Redis thuận tiện | Thường kết hợp Redis |
+
+### 21.4 Exact hay semantic
+
+| Tiêu chí | Exact cache | Semantic cache |
+|---|---|---|
+| Precision | Rất cao nếu key đúng | Phụ thuộc threshold/filter |
+| Hit rate | Thấp hơn | Cao hơn |
+| Lookup cost | Rất thấp | Embedding + vector search |
+| Rủi ro context | Thấp hơn | Cao hơn |
+| Vận hành | Đơn giản | Phức tạp |
+| Best for | Request lặp chính xác | FAQ/query gần nghĩa |
+
+---
+
+## 22. Chiến lược theo workload
+
+### 22.1 RAG chatbot
+
+```text
+L1 exact answer cache
+-> L2 semantic answer cache có tenant/corpus filters
+-> embedding cache
+-> retrieval cache
+-> vector search/rerank
+-> LLM qua gateway
+-> provider prompt cache
+```
+
+Invalidation:
+
+- Corpus version.
+- Document ACL.
+- Prompt/policy version.
+- Locale.
+
+### 22.2 Coding agent
+
+Cache phù hợp:
+
+- File hash -> parsed AST.
+- Commit SHA -> repository summary.
+- File content hash -> embedding.
+- Tool query -> result với workspace/commit scope.
+- Stable instruction/tool schemas -> provider prefix cache.
+- Deterministic review subtask -> exact response cache.
+
+Không cache mù:
+
+- Working tree chưa commit nhưng key chỉ có branch name.
+- Test result khi code/environment thay đổi.
+- Security finding theo semantic similarity.
+- Tool action như edit/commit/push.
+
+### 22.3 Business logic/code review agent
+
+Key nên gồm:
+
+```text
+repository
+commit/tree hash
+diff hash
+review rules version
+model alias/version
+tool schema version
+language/framework context version
+```
+
+Semantic cache chỉ nên reuse reference hoặc prior finding candidate, sau đó verifier kiểm tra lại trên code hiện tại.
+
+### 22.4 Customer support
+
+- Exact + semantic cache cho FAQ ổn định.
+- Locale/product/version/plan filter.
+- Không semantic-cache account-specific answer.
+- Permission/account state phải fresh.
+- Có escalation và force refresh.
+
+### 22.5 Analytics agent
+
+- Cache schema/catalog lâu hơn.
+- Cache query result theo SQL + data watermark + permission scope.
+- TTL theo ETL cadence.
+- Không trả result cũ nếu user yêu cầu “latest/current”.
+- Cache final narrative ngắn hơn cache dataset.
+
+### 22.6 Real-time agent
+
+- Ưu tiên provider prompt cache và KV cache.
+- Tool cache TTL rất ngắn.
+- Final-answer cache thường tắt.
+- Response phải kèm source timestamp/data freshness.
+
+---
+
+## 23. Production checklist
+
+### 23.1 Scope và semantics
+
+- [ ] Đã xác định cache computation, data, retrieval hay final answer.
+- [ ] Đã phân biệt cache với memory/source of truth.
+- [ ] Đã phân loại request cacheable và non-cacheable.
+- [ ] Đã xác định freshness budget.
+
+### 23.2 Cache key
+
+- [ ] Có model/deployment/provider discriminator khi cần.
+- [ ] Có messages/input và system/developer prompt.
+- [ ] Có temperature/top_p/seed/max tokens.
+- [ ] Có tools/tool choice/schema.
+- [ ] Có response format/reasoning/provider-specific parameters.
+- [ ] Có tenant/user/permission scope.
+- [ ] Có prompt/policy/corpus/tool/embedding version.
+- [ ] Canonical serialization ổn định.
+- [ ] Có automated key-contract tests.
+
+### 23.3 Semantic cache
+
+- [ ] Embedding model và dimension được pin/version hóa.
+- [ ] Threshold được calibrate bằng evaluation set.
+- [ ] Có hard-negative tests.
+- [ ] Có metadata filters bắt buộc.
+- [ ] Đã đo false-positive rate.
+- [ ] Có verifier cho domain rủi ro nếu cần.
+- [ ] Có expiry và invalidation.
+
+### 23.4 TTL và invalidation
+
+- [ ] TTL theo business freshness.
+- [ ] Có namespace/version rollover.
+- [ ] Có purge/force-refresh.
+- [ ] Có event invalidation cho source quan trọng.
+- [ ] Có TTL jitter nếu hot keys.
+- [ ] Có runbook poisoned/stale cache.
+
+### 23.5 Reliability
+
+- [ ] Có timeout cho cache.
+- [ ] Đã quyết định fail-open hay fail-closed.
+- [ ] Có single-flight/lock cho hot cold miss.
+- [ ] Lock có timeout và owner safety.
+- [ ] Có fallback khi Redis/Qdrant unavailable.
+- [ ] Đã load-test hit và miss path.
+- [ ] Đã test eviction/restart/replica lag.
+
+### 23.6 Security
+
+- [ ] TLS và authentication cho cache backend.
+- [ ] Tenant isolation được test.
+- [ ] Không lưu secret/PII trái policy.
+- [ ] Encryption at rest nếu cần.
+- [ ] Backup/log retention phù hợp TTL/compliance.
+- [ ] Cache poisoning mitigations.
+- [ ] Auth cache TTL phù hợp revoke requirement.
+
+### 23.7 Observability
+
+- [ ] Hit/miss/bypass/error metrics theo layer.
+- [ ] P50/P95/P99 lookup latency.
+- [ ] Provider calls/tokens/cost avoided.
+- [ ] Semantic score distribution.
+- [ ] Stale/incorrect-hit feedback loop.
+- [ ] Entry age/size/eviction metrics.
+- [ ] Trace xuyên gateway, cache, provider.
+- [ ] Alert cho hit-rate anomaly và cache errors.
+
+### 23.8 Provider prompt cache
+
+- [ ] Stable prefix đặt trước variable content.
+- [ ] Không chèn timestamp/request ID vào đầu prompt.
+- [ ] Tool schemas giữ thứ tự/serialization ổn định.
+- [ ] Đọc usage cached-token fields.
+- [ ] Kiểm tra model/API/TTL/pricing hiện hành.
+- [ ] Review data-retention implications.
+
+### 23.9 Operations
+
+- [ ] Có owner cho cache policy.
+- [ ] Có capacity plan và max entry size.
+- [ ] Có dashboard.
+- [ ] Có staged rollout/feature flag.
+- [ ] Có A/B hoặc shadow evaluation trước semantic cache.
+- [ ] Có rollback.
+- [ ] Documentation cập nhật theo version triển khai.
+
+---
+
+## 24. Glossary
+
+**APC — Automatic Prefix Caching**
+
+Cơ chế reuse KV block của prefix chung giữa nhiều request, nổi bật trong vLLM.
+
+**Cache hit**
+
+Tìm được entry hợp lệ và dùng lại.
+
+**Cache miss**
+
+Không tìm được entry hợp lệ; phải chạy pipeline gốc.
+
+**Cache poisoning**
+
+Entry sai/độc hại được đưa vào cache và lan tới nhiều request.
+
+**Cache stampede / thundering herd**
+
+Nhiều request cùng miss một hot key và đồng thời gọi backend/provider.
+
+**Canonicalization**
+
+Chuẩn hóa representation trước khi hash, ví dụ sort JSON keys.
+
+**Embedding**
+
+Vector biểu diễn input trong không gian ngữ nghĩa.
+
+**Eviction**
+
+Loại entry để giải phóng dung lượng, ví dụ LRU/LFU.
+
+**Exact cache**
+
+Cache chỉ hit khi key/request representation khớp chính xác.
+
+**Freshness budget**
+
+Mức độ cũ tối đa business chấp nhận.
+
+**Gateway cache**
+
+Cache tại lớp trung gian trước provider.
+
+**Idempotency key**
+
+Key giúp một operation side-effect lặp lại không thực hiện tác động nhiều lần.
+
+**Invalidation**
+
+Làm entry không còn được sử dụng khi source/policy thay đổi.
+
+**KV cache**
+
+Cache attention Key/Value tensor trong inference.
+
+**Long-term memory**
+
+Tri thức/state được lưu qua nhiều phiên.
+
+**Negative caching**
+
+Cache kết quả “không có” hoặc lỗi trong thời gian ngắn.
+
+**Namespace**
+
+Prefix/phạm vi logic để phân tách cache entry.
+
+**Prompt/prefix cache**
+
+Reuse computation cho phần đầu prompt giống nhau.
+
+**Provider prompt cache**
+
+Prompt cache do model provider vận hành.
+
+**RAG — Retrieval-Augmented Generation**
+
+Pipeline truy xuất nguồn liên quan rồi đưa vào context cho model.
+
+**Response cache**
+
+Cache final output của model.
+
+**Semantic cache**
+
+Cache lookup theo độ gần nghĩa thay vì exact hash.
+
+**Single-flight / request coalescing**
+
+Gộp nhiều concurrent miss của cùng key thành một backend call.
+
+**Stale-while-revalidate**
+
+Trả entry cũ còn trong stale window và refresh nền.
+
+**TTL — Time to Live**
+
+Thời gian entry được phép tồn tại/hợp lệ.
+
+**Vector database**
+
+Hệ thống lưu và tìm vector theo similarity, ví dụ Qdrant.
+
+**Working memory**
+
+State tạm thời phục vụ task/session hiện tại.
+
+---
+
+## 25. Tài liệu tham khảo
+
+Tài liệu sản phẩm thay đổi nhanh. Các link dưới đây là nguồn chính thức/primary source được dùng để kiểm chứng bản hướng dẫn này.
+
+### LiteLLM
+
+1. [LiteLLM — Caching](https://docs.litellm.ai/docs/proxy/caching)
+2. [LiteLLM — Documentation home](https://docs.litellm.ai/)
+3. [LiteLLM — GitHub](https://github.com/BerriAI/litellm)
+
+### Provider prompt/context caching
+
+4. [OpenAI — Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
+5. [Anthropic — Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+6. [Gemini API — Context caching](https://ai.google.dev/gemini-api/docs/caching)
+7. [Gemini Generate Content API — Explicit context caching](https://ai.google.dev/gemini-api/docs/generate-content/caching)
+
+### Inference/KV cache
+
+8. [vLLM — Automatic Prefix Caching](https://docs.vllm.ai/en/latest/features/automatic_prefix_caching/)
+9. [vLLM — Automatic Prefix Caching example](https://docs.vllm.ai/en/latest/examples/features/automatic_prefix_caching/)
+10. [TensorRT-LLM — KV cache management](https://nvidia.github.io/TensorRT-LLM/advanced/kv-cache-management.html)
+11. [SGLang documentation](https://docs.sglang.ai/)
+
+### LangChain và GPTCache
+
+12. [LangChain — Model caches](https://docs.langchain.com/oss/javascript/integrations/llm_caching/index)
+13. [LangChain — Embedding integrations and caching](https://docs.langchain.com/oss/python/integrations/embeddings)
+14. [LangChain — Store integrations](https://docs.langchain.com/oss/python/integrations/stores/index)
+15. [LangChain — Short-term memory](https://docs.langchain.com/oss/python/langchain/short-term-memory)
+16. [LangChain — Long-term memory](https://docs.langchain.com/oss/python/langchain/long-term-memory)
+17. [GPTCache — GitHub](https://github.com/zilliztech/GPTCache)
+
+### Redis và Qdrant
+
+18. [Redis — LangCache](https://redis.io/docs/latest/develop/ai/context-engine/langcache/)
+19. [Redis — Semantic cache](https://redis.io/docs/latest/develop/use-cases/semantic-cache/)
+20. [Redis — LangCache API and SDK](https://redis.io/docs/latest/develop/ai/langcache/api-examples/)
+21. [Qdrant — Documentation](https://qdrant.tech/documentation/)
+22. [Qdrant — Semantic caching for RAG](https://qdrant.tech/articles/semantic-cache-ai-data-retrieval/)
+
+### Gateway và observability
+
+23. [Helicone — LLM caching](https://docs.helicone.ai/features/advanced-usage/caching)
+24. [Portkey — Caching](https://portkey.ai/docs/product/ai-gateway/cache-simple-and-semantic)
+25. [OpenRouter — Prompt caching](https://openrouter.ai/docs/guides/best-practices/prompt-caching)
+26. [OpenRouter — Response caching](https://openrouter.ai/docs/guides/features/response-caching)
+27. [OpenRouter — Provider routing](https://openrouter.ai/docs/guides/routing/provider-selection)
+
+---
+
+## Kết luận
+
+Không có “một AI cache” phù hợp cho mọi bài toán. Kiến trúc tốt thường là nhiều tầng:
+
+```text
+KV/prefix cache ở inference/provider
++ exact response cache ở gateway
++ semantic cache cho workload được kiểm soát
++ embedding/retrieval cache trong RAG
++ tool cache theo freshness
++ memory/checkpoint tách biệt
+```
+
+Điểm quyết định không phải “Redis hay Qdrant” trước tiên, mà là:
+
+1. Đang tái sử dụng computation, retrieval result hay final answer?
+2. Điều gì làm kết quả trở nên không còn tương đương?
+3. Dữ liệu cũ được chấp nhận trong bao lâu?
+4. Cache có thể bị chia sẻ giữa những ai?
+5. Cache hit sai gây thiệt hại gì?
+
+Exact cache nên là bước khởi đầu vì đơn giản và chính xác. Semantic cache chỉ nên được bật sau khi có metadata isolation, versioning, evaluation set, quality metrics và invalidation rõ ràng. Provider prompt caching nên được tận dụng song song bằng cách giữ prefix ổn định. Memory phải được thiết kế như state/knowledge có lifecycle riêng, không coi là một cache entry có thể mất bất cứ lúc nào.
