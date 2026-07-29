@@ -1,5 +1,5 @@
 schema_version: 1
-run_id: "onboarding-2026-07-22-aq-j1"
+run_id: "onboarding-2025-12-10-aq-j1"
 mode: standard
 topology: monorepo
 primary_journey_id: "AQ-J1"
@@ -40,4 +40,4 @@ final_status: PASS_WITH_GREY_ZONES
 next_investigations:
   - "Run focused package tests before implementation work."
   - "Confirm product/business intent with owner before external-facing positioning."
-completed_at: "2026-07-22T16:12:00Z"
+completed_at: "2025-12-10T16:12:00Z"

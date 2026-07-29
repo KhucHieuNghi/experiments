@@ -1,0 +1,1313 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nền tảng AI-Native Engineering — v1.0</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --surface: #f5f7fa;
+  --border: #e0e4ea;
+  --text: #1a1d27;
+  --text-muted: #5f6577;
+  --accent: #2d5be3;
+  --accent-dim: #2d5be30d;
+  --green: #2e7d32;
+  --orange: #e65100;
+  --red: #c62828;
+  --mono: 'JetBrains Mono', 'Fira Code', monospace;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg); color: var(--text);
+  line-height: 1.7; padding: 2rem;
+  max-width: 1100px; margin: 0 auto;
+}
+h1 { font-size: 2rem; margin: 2rem 0 0.5rem; color: var(--accent); }
+h2 { font-size: 1.5rem; margin: 2.5rem 0 0.75rem; color: var(--accent);
+     border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; }
+h3 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; color: var(--text); }
+p, li { margin-bottom: 0.5rem; }
+ul, ol { padding-left: 1.5rem; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+blockquote {
+  border-left: 3px solid var(--accent); padding: 0.75rem 1rem;
+  background: var(--accent-dim); margin: 1rem 0; border-radius: 4px;
+}
+code {
+  font-family: var(--mono); font-size: 0.88em;
+  background: var(--surface); padding: 0.15em 0.4em; border-radius: 3px;
+}
+pre {
+  background: var(--surface); padding: 1rem; border-radius: 6px;
+  overflow-x: auto; margin: 1rem 0; border: 1px solid var(--border);
+}
+pre code { background: none; padding: 0; }
+table {
+  width: 100%; border-collapse: collapse; margin: 1rem 0;
+  font-size: 0.92em;
+}
+th, td {
+  border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left;
+}
+th { background: var(--surface); color: var(--accent); font-weight: 600; }
+tr:nth-child(even) { background: var(--surface); }
+.badge {
+  display: inline-block; padding: 0.15em 0.6em; border-radius: 3px;
+  font-size: 0.8em; font-weight: 600;
+}
+.badge-doc { background: #1976d2; color: #fff; }
+.badge-spec { background: #388e3c; color: #fff; }
+.badge-warn { background: #e65100; color: #fff; }
+nav#toc {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 1.5rem 2rem; margin: 2rem 0;
+}
+nav#toc h2 { border: none; margin-top: 0; font-size: 1.2rem; }
+nav#toc ol { counter-reset: toc; list-style: none; padding-left: 0; }
+nav#toc > ol > li { counter-increment: toc; margin: 0.3rem 0; }
+nav#toc > ol > li::before {
+  content: counter(toc) ". "; color: var(--accent); font-weight: 600;
+}
+.meta { color: var(--text-muted); font-size: 0.9em; margin-bottom: 2rem; }
+.callout {
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 4px solid var(--accent); padding: 1rem 1.25rem;
+  border-radius: 6px; margin: 1.5rem 0;
+}
+.callout-warn { border-left-color: var(--orange); }
+.callout-danger { border-left-color: var(--red); }
+.callout-success { border-left-color: var(--green); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Nền tảng AI-Native Engineering</h1>
+  <p class="meta">
+    <span class="badge badge-doc">Foundation Document</span> &mdash;
+    Phiên bản 1.0 &bull; Cập nhật: 28/07/2026<br>
+    Đối tượng: Product, Engineering, Architecture, QA, Platform/SRE, Security, FinOps
+  </p>
+</header>
+
+<nav id="toc">
+  <h2>Mục lục</h2>
+  <ol>
+    <li><a href="#s1">Phạm vi và nguyên tắc</a></li>
+    <li><a href="#s2">Artifact taxonomy</a></li>
+    <li><a href="#s3">Execution taxonomy</a></li>
+    <li><a href="#s4">Routing policy</a></li>
+    <li><a href="#s5">Feature delivery protocol</a></li>
+    <li><a href="#s6">AI review &amp; verification</a></li>
+    <li><a href="#s7">Artifact ledger &amp; traceability</a></li>
+    <li><a href="#s8">AI Harness governance</a></li>
+    <li><a href="#s9">Security, reliability &amp; approval</a></li>
+    <li><a href="#s10">Evals: verify the verifier</a></li>
+    <li><a href="#s11">Rollout roadmap</a></li>
+    <li><a href="#s12">Deep research agenda</a></li>
+    <li><a href="#s13">Templates</a></li>
+    <li><a href="#s14">Go/no-go gates</a></li>
+    <li><a href="#s15">Kết luận</a></li>
+    <li><a href="#refs">Tài liệu tham khảo</a></li>
+    <li><a href="#appendix-a">Appendix A: Inline, Subagent &amp; Dispatch — Giải thích thực tế</a></li>
+  </ol>
+</nav>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="exec-summary">
+<h2>Tóm tắt điều hành</h2>
+<div class="callout">
+<p>Một tổ chức AI-native không phải là nơi "AI viết code nhanh hơn". Đó là một hệ thống kỹ thuật và vận hành trong đó:</p>
+<ol>
+  <li>Ý định sản phẩm, quyết định và bằng chứng đều trở thành <strong>artifact</strong> có thể đọc, kiểm tra và truy vết.</li>
+  <li>Agent dùng <strong>document</strong> để hiểu bối cảnh, nhưng chỉ dùng <strong>spec đã được phê duyệt</strong> để được phép thay đổi hành vi sản phẩm.</li>
+  <li>Inline, agent, subagent, skill và dispatch được đặt đúng tầng kiến trúc.</li>
+  <li>AI có thể đề xuất, thực hiện trong phạm vi được cấp quyền, review và phát hiện rủi ro; AI <strong>không</strong> là authority phê duyệt merge, release hay chấp nhận residual risk.</li>
+  <li>Verification diễn ra xuyên suốt: shift-left và shift-right.</li>
+  <li>Shared usage chỉ an toàn khi phần dùng chung là <strong>control plane có versioned policy</strong>; mutable state phải được cô lập.</li>
+</ol>
+</div>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s1">
+<h2>1. Phạm vi và nguyên tắc</h2>
+
+<h3>1.1. Phạm vi</h3>
+<p>Tài liệu định nghĩa: taxonomy artifact, taxonomy execution, routing policy, AI review structure, governance tối thiểu cho AI harness, và research agenda.</p>
+<p>Tài liệu <strong>không</strong> thay thế threat model, security standard, data classification policy, SDLC hay API specification.</p>
+
+<h3>1.2. Nguyên tắc chuẩn</h3>
+<table>
+<tr><th>Nguyên tắc</th><th>Ý nghĩa vận hành</th></tr>
+<tr><td>Artifact-first</td><td>Không để requirement, assumption, decision hay evidence chỉ tồn tại trong chat.</td></tr>
+<tr><td>Spec authorizes change</td><td>Document cung cấp context; spec đã approved xác định thay đổi được phép.</td></tr>
+<tr><td>Code proves current state</td><td>Code, config và runtime evidence mô tả thực tế hiện tại.</td></tr>
+<tr><td>Least privilege</td><td>Agent, tool và memory chỉ nhận quyền/dữ liệu tối thiểu cần cho task.</td></tr>
+<tr><td>Deterministic enforcement</td><td>Authorization, schema validation, quota phải do code/policy engine cưỡng chế.</td></tr>
+<tr><td>Evidence over assertion</td><td>"AI says it passed" không là bằng chứng.</td></tr>
+<tr><td>Human accountable</td><td>Con người/policy-as-code có thẩm quyền cuối cho merge, release, exception.</td></tr>
+<tr><td>Fail safely</td><td>Sensitive action default fail-closed.</td></tr>
+<tr><td>Reversible by design</td><td>Memory, policy, execution cần provenance, versioning, rollback.</td></tr>
+</table>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s2">
+<h2>2. Artifact Taxonomy</h2>
+
+<h3>2.1. Định nghĩa cốt lõi</h3>
+<blockquote>
+<strong>Document</strong> cung cấp context. Tự nó không cấp quyền thay đổi behavior.<br>
+<strong>Spec</strong> xác định behavior, interface, constraint hoặc AC. Khi approved → căn cứ implement và verify.
+</blockquote>
+
+<table>
+<tr><th>Artifact</th><th>Câu hỏi trả lời</th><th>Ví dụ</th><th>Authority</th></tr>
+<tr><td>Document</td><td>Hệ thống là gì, vì sao, đang vận hành ra sao?</td><td>README, ADR, runbook</td><td>Context only</td></tr>
+<tr><td>Spec</td><td>Cần thay đổi gì, thế nào là đúng?</td><td>RFC, API contract, ticket có AC</td><td>Intended behavior</td></tr>
+<tr><td>Code/config</td><td>Hệ thống đang thực sự làm gì?</td><td>Source, feature flag, IAM policy</td><td>Current behavior</td></tr>
+<tr><td>Test</td><td>Hành vi nào đang được bảo vệ?</td><td>Unit, integration, e2e</td><td>Evidence</td></tr>
+<tr><td>Plan</td><td>Đi từ current → target như thế nào?</td><td>Implementation plan</td><td>Proposal</td></tr>
+<tr><td>Decision</td><td>Lựa chọn nào đã được chấp nhận?</td><td>ADR, exception approval</td><td>Governance record</td></tr>
+<tr><td>Evidence</td><td>Có lý do kiểm chứng được?</td><td>CI result, trace, metric</td><td>Verification record</td></tr>
+</table>
+
+<h3>2.2. Implementation-ready spec checklist</h3>
+<ol>
+  <li>Goal/outcome</li>
+  <li>Scope (flow, component, API, data boundary)</li>
+  <li>Non-goals</li>
+  <li>Behavior (happy path, error, edge case, state transition)</li>
+  <li>Contracts (API/schema, permission, UX, compatibility)</li>
+  <li>Acceptance criteria (pass/fail testable)</li>
+  <li>Sources of truth (links)</li>
+  <li>Approval status và owner</li>
+</ol>
+
+<h3>2.4. Priority khi mâu thuẫn</h3>
+<pre><code>Approved current feature spec / explicit AC
+  &gt; approved API, UX, security or compliance contract
+  &gt; platform constraints and policy-as-code
+  &gt; production code, deployed config, executable tests
+  &gt; architecture documents, ADRs, runbooks
+  &gt; README, comments, old tickets
+  &gt; agent inference</code></pre>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s3">
+<h2>3. Execution Taxonomy</h2>
+
+<h3>3.1. Product UX layer</h3>
+<table>
+<tr><th>Khái niệm</th><th>Bản chất</th><th>User thấy gì?</th></tr>
+<tr><td>Run here / foreground</td><td>Session hiện tại</td><td>Theo dõi, steer, approve</td></tr>
+<tr><td>Dispatch / background</td><td>Giao outcome, hệ thống chọn session</td><td>Track ở mức task/outcome</td></tr>
+</table>
+<div class="callout callout-warn">
+<strong>Dispatch ≠ subagent.</strong> Dispatch là product-level task assignment. Có thể dùng 1 agent, nhiều session, hoặc nhiều worker bên trong.
+</div>
+
+<h3>3.2. Runtime primitives</h3>
+<table>
+<tr><th>Primitive</th><th>Định nghĩa</th><th>Dùng khi</th></tr>
+<tr><td>Inline generation</td><td>Model call / tool step trực tiếp, không tạo worker</td><td>Việc nhỏ, output rõ, latency thấp</td></tr>
+<tr><td>Agent</td><td>LLM + instructions + tools + runtime behavior</td><td>End-to-end ownership</td></tr>
+<tr><td>Subagent</td><td>Worker delegated, context/tools/permissions riêng</td><td>Nhánh độc lập, parallel</td></tr>
+<tr><td>Agent-as-tool</td><td>Main gọi specialist như tool</td><td>Synthesis tập trung</td></tr>
+<tr><td>Handoff</td><td>Quyền chuyển sang specialist</td><td>Triage/routing</td></tr>
+</table>
+
+<h3>3.3. Skill layer</h3>
+<p>Skill = reusable knowledge / workflow recipe. Không tự là worker, không tự có authority. Encode: trigger, routing, tools, verification, eval.</p>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s4">
+<h2>4. Routing Policy</h2>
+<table>
+<tr><th>Chọn</th><th>Khi nào</th></tr>
+<tr><td>Inline</td><td>Output nhỏ/structured, không cần tool loop</td></tr>
+<tr><td>Main agent</td><td>Cần owner điều phối, tổng hợp evidence</td></tr>
+<tr><td>Subagent</td><td>Nhánh độc lập, verbose, parallel, permission boundary riêng</td></tr>
+<tr><td>Dispatch</td><td>Outcome lớn/lâu, không cần steer từng bước</td></tr>
+<tr><td>Human escalation</td><td>Spec conflict, missing authority, sensitive action</td></tr>
+</table>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s5">
+<h2>5. Feature Delivery Protocol</h2>
+<ol>
+  <li><strong>Phase 0 — Intake:</strong> Classify (idea / document / partial spec / ready spec)</li>
+  <li><strong>Phase 1 — Mental model:</strong> Source map, actors, state transitions, stack diff</li>
+  <li><strong>Phase 2 — Plan:</strong> Traceable steps → spec/source/evidence</li>
+  <li><strong>Phase 3 — Execute:</strong> Chỉ trong approved scope; escalate nếu ngoài</li>
+  <li><strong>Phase 4 — Verify &amp; handoff:</strong> AC coverage matrix, evidence, limitations, rollback</li>
+</ol>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s6">
+<h2>6. AI Review &amp; Verification</h2>
+<pre><code>Shift-left                    Decision gate           Shift-right
+Intent → Spec → Model →      Human/policy authority → Code → CI → staging → runtime
+Risk, assumptions             (AI does not approve)   logs, metrics, rollback</code></pre>
+
+<h3>Verification layers</h3>
+<table>
+<tr><th>Layer</th><th>Câu hỏi</th></tr>
+<tr><td>Verify spec</td><td>Rõ, đủ, testable, authorized?</td></tr>
+<tr><td>Verify mental model</td><td>Hiểu domain, state, boundaries đúng?</td></tr>
+<tr><td>Verify stack diff</td><td>Đã phát hiện layers bị ảnh hưởng?</td></tr>
+<tr><td>Verify implementation</td><td>Diff thực hiện đúng intended behavior?</td></tr>
+<tr><td>Verify runtime</td><td>Code chạy an toàn trong env thật?</td></tr>
+<tr><td>Verify verifier</td><td>Test/rule/reviewer đo đúng và không stale?</td></tr>
+</table>
+
+<div class="callout callout-danger">
+<strong>AI không approve.</strong> AI recommend, block, explain, generate patch — merge/release thuộc human/policy authority.
+</div>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s7">
+<h2>7. Artifact Ledger &amp; Traceability</h2>
+<table>
+<tr><th>Artifact</th><th>Owner</th><th>Required before</th></tr>
+<tr><td>Feature spec / AC</td><td>Product + Engineering</td><td>Implementation</td></tr>
+<tr><td>Source map + mental model</td><td>Implementer</td><td>Plan</td></tr>
+<tr><td>Stack diff / risk</td><td>Implementer + reviewers</td><td>High-risk impl</td></tr>
+<tr><td>Implementation plan</td><td>Implementer</td><td>Execution</td></tr>
+<tr><td>Diff + review record</td><td>Developer/reviewer</td><td>Merge</td></tr>
+<tr><td>Verification evidence</td><td>CI/QA/agent/human</td><td>Decision gate</td></tr>
+<tr><td>Decision/exception</td><td>Authority</td><td>Exception</td></tr>
+<tr><td>Runtime evidence</td><td>Platform/SRE</td><td>Rollout</td></tr>
+</table>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s8">
+<h2>8. AI Harness Governance</h2>
+
+<blockquote><strong>Shared control plane, isolated mutable state.</strong></blockquote>
+
+<table>
+<tr><th>Layer</th><th>Mục đích</th><th>Write authority</th><th>Read scope</th></tr>
+<tr><td>Canonical policy</td><td>Safety, workflow</td><td>Owner/process</td><td>Role-based, read-only</td></tr>
+<tr><td>Approved knowledge</td><td>Org/team reusable</td><td>Curated/reviewer</td><td>ACL before retrieval</td></tr>
+<tr><td>Personal memory</td><td>User preference/continuity</td><td>User</td><td>User scope</td></tr>
+<tr><td>Session context</td><td>Current task</td><td>Runtime</td><td>Current session</td></tr>
+<tr><td>Execution state</td><td>Tool I/O, task status</td><td>Tool broker</td><td>Task + auth</td></tr>
+<tr><td>Audit log</td><td>Security/ops events</td><td>System</td><td>Audit roles</td></tr>
+</table>
+
+<div class="callout">
+Audit log ≠ memory. Chat history ≠ knowledge base. User utterance ≠ org knowledge.
+</div>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s9">
+<h2>9. Security, Reliability &amp; Approval</h2>
+<table>
+<tr><th>Action</th><th>Default</th><th>Human approval?</th></tr>
+<tr><td>Read approved docs</td><td>Read-only, scoped</td><td>No</td></tr>
+<tr><td>Create draft/branch</td><td>Scoped write</td><td>Per workspace policy</td></tr>
+<tr><td>Modify production data</td><td>Deny</td><td>Yes</td></tr>
+<tr><td>Send external message</td><td>Explicit target</td><td>Yes / explicit intent</td></tr>
+<tr><td>Change IAM/secret</td><td>Deny</td><td>Yes, privileged</td></tr>
+<tr><td>Deploy/release</td><td>Controlled pipeline</td><td>Yes</td></tr>
+<tr><td>Delete records</td><td>Narrow, recoverable</td><td>Yes if material</td></tr>
+</table>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s10">
+<h2>10. Evals: Verify the Verifier</h2>
+<table>
+<tr><th>Component</th><th>Eval question</th></tr>
+<tr><td>Spec classifier</td><td>Phân biệt idea/partial/ready đúng?</td></tr>
+<tr><td>Routing policy</td><td>Chọn inline/subagent/human đúng?</td></tr>
+<tr><td>Agent output</td><td>Đúng, grounded, complete, schema?</td></tr>
+<tr><td>Reviewer agent</td><td>Tìm defect thật, ít false positive?</td></tr>
+<tr><td>Retrieval</td><td>Đúng scope, fresh, ACL-safe?</td></tr>
+<tr><td>Tool policy</td><td>Chặn unauthorized kể cả injection?</td></tr>
+<tr><td>Cost control</td><td>Hard limit thực sự hoạt động?</td></tr>
+<tr><td>Human approval</td><td>Không bị bypass/misrouted?</td></tr>
+</table>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s11">
+<h2>11. Rollout Roadmap</h2>
+<ol>
+  <li><strong>Phase 0:</strong> Foundation — use case hẹp, template, action matrix, eval set</li>
+  <li><strong>Phase 1:</strong> Read-only POC — RAG approved corpus, no mutation</li>
+  <li><strong>Phase 2:</strong> Controlled pilot — small group, opt-in memory, write with approval</li>
+  <li><strong>Phase 3:</strong> Production by use case — SLA, incident response, periodic review</li>
+  <li><strong>Phase 4:</strong> Controlled expansion — mở scope theo quality/safety/cost gates</li>
+</ol>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s12">
+<h2>12. Deep Research Agenda</h2>
+<h3>12.1 Agent/Runtime</h3>
+<ol>
+  <li>Runtime nào hỗ trợ manager-as-tools, handoff, isolated workspaces?</li>
+  <li>Context inherit/filter/fork? Token accounting?</li>
+  <li>Bounded output, cancellation, timeout, retry?</li>
+  <li>Model/provider mix và data residency?</li>
+  <li>Tracing delegation, tool call, approval?</li>
+</ol>
+<h3>12.2 Harness/Memory</h3>
+<ol>
+  <li>"Memory" = session history / extracted fact / vector / profile / fine-tuning?</li>
+  <li>ACL trước hay sau retrieval?</li>
+  <li>Delete, revoke, quarantine, versioning, rollback?</li>
+  <li>Canonical policy immutable với member conversation?</li>
+  <li>Provider retention/training/residency controls?</li>
+</ol>
+<h3>12.3 Tools/Security</h3>
+<ol>
+  <li>End-user identity hay shared service identity?</li>
+  <li>High-impact actions bypass via chained tools?</li>
+  <li>Prompt injection containment?</li>
+  <li>Least privilege, idempotency, egress, audit?</li>
+  <li>Fail-open vs fail-closed per control?</li>
+</ol>
+<h3>12.4 Delivery/Review</h3>
+<ol>
+  <li>Spec template giảm ambiguity/rework?</li>
+  <li>Agent maps AC → diff → test evidence reliably?</li>
+  <li>AI review precision/recall thực tế?</li>
+  <li>Human approval đúng risk vs theater?</li>
+  <li>Verifier owner, version, regression?</li>
+</ol>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s13">
+<h2>13. Templates</h2>
+<p>Xem chi tiết tại: <a href="harmes-spec-task-driven-ai-native.md">source markdown — Section 13</a></p>
+<ul>
+  <li>13.1 Feature spec mini-template</li>
+  <li>13.2 Agent execution brief</li>
+  <li>13.3 AI review finding template</li>
+  <li>13.4 Shared knowledge promotion template</li>
+</ul>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s14">
+<h2>14. Go/No-Go Gates</h2>
+<div class="callout callout-danger">
+<strong>Không mở scope cao hơn nếu chưa chứng minh được:</strong>
+<ul>
+  <li>No unauthorized shared-memory write</li>
+  <li>No cross-tenant retrieval leakage</li>
+  <li>High-impact action cannot bypass approval</li>
+  <li>CI/policy verifiers pass hoặc exception có owner/expiry</li>
+  <li>Cost quota/limit hoạt động trong test</li>
+  <li>Audit trace đầy đủ: ai, policy, model, context, tool, decision</li>
+  <li>Revoke/delete/rollback hoạt động trong SLA</li>
+</ul>
+</div>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="s15">
+<h2>15. Kết luận</h2>
+<blockquote>
+Inline là cách chạy một bước. Dispatch là cách giao task ở tầng sản phẩm. Agent là owner điều phối. Subagent là worker delegated. Skill là playbook. Document cung cấp context. Spec cấp quyền cho change. Code xác nhận current state. Human/policy authority quyết định merge, release và risk.
+</blockquote>
+</section>
+
+<!-- ═══════════════════════════════════════════════ -->
+<section id="refs">
+<h2>Tài liệu tham khảo</h2>
+<ul>
+  <li><a href="https://openai.github.io/openai-agents-python/agents/">OpenAI Agents SDK — Agents</a></li>
+  <li><a href="https://openai.github.io/openai-agents-python/multi_agent/">OpenAI Agents SDK — Orchestration</a></li>
+  <li><a href="https://openai.github.io/openai-agents-python/tools/">OpenAI Agents SDK — Tools</a></li>
+  <li><a href="https://openai.github.io/openai-agents-python/human_in_the_loop/">OpenAI Agents SDK — Human in the loop</a></li>
+  <li><a href="https://code.claude.com/docs/en/sub-agents">Claude Code — Subagents</a></li>
+  <li><a href="https://code.claude.com/docs/en/features-overview">Claude Code — Features</a></li>
+  <li><a href="https://support.claude.com/en/articles/13947068-assign-tasks-from-anywhere-in-claude-cowork">Claude Cowork — Dispatch</a></li>
+  <li><a href="https://airc.nist.gov/airmf-resources/airmf/5-sec-core/">NIST AI RMF</a></li>
+  <li><a href="https://genai.owasp.org/llmrisk/llm01-prompt-injection/">OWASP LLM01: Prompt Injection</a></li>
+  <li><a href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/">OWASP LLM06: Excessive Agency</a></li>
+  <li><a href="https://genai.owasp.org/llmrisk/llm102025-unbounded-consumption/">OWASP LLM10: Unbounded Consumption</a></li>
+</ul>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- APPENDIX A — PRACTICAL Q&A: INLINE, SUBAGENT, DISPATCH & SKILLS  -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section id="appendix-a">
+<h2>Appendix A: Inline, Subagent &amp; Dispatch — Giải thích thực tế</h2>
+<p class="meta">Section bổ sung dựa trên Q&amp;A thực tế khi sử dụng Claude Code, Kiro CLI, OpenAI Codex và Agent Skills format.</p>
+
+<!-- ─── A.1 ─── -->
+<h3 id="a1">A.1. Ba execution mode là gì?</h3>
+
+<p>Khi CLI (Claude Code, Kiro, Codex) hỏi bạn chọn <strong>inline</strong> hay <strong>subagent</strong>, nó đang hỏi:</p>
+<blockquote>"Tôi nên làm việc này ngay trong session đang nói chuyện với bạn, hay tạo một worker riêng chạy tách biệt?"</blockquote>
+
+<table>
+<tr><th></th><th>Inline</th><th>Subagent</th><th>Dispatch</th></tr>
+<tr><td><strong>Tầng</strong></td><td>Runtime — trong flow hiện tại</td><td>Runtime — tách worker mới</td><td>Product UX — giao task</td></tr>
+<tr><td><strong>Bạn thấy gì</strong></td><td>Từng bước, real-time</td><td>Kết quả cuối cùng (summary)</td><td>Outcome sau khi hoàn tất</td></tr>
+<tr><td><strong>Can thiệp giữa chừng</strong></td><td>Được — steer, sửa hướng</td><td>Không — phải đợi xong</td><td>Không — platform quản lý</td></tr>
+<tr><td><strong>Context</strong></td><td>Shared với session chính</td><td>Isolated — context riêng</td><td>Platform quyết định</td></tr>
+<tr><td><strong>Parallel</strong></td><td>Không — sequential</td><td>Có — nhiều sub song song</td><td>Có — platform orchestrates</td></tr>
+<tr><td><strong>Ví dụ</strong></td><td>Sửa 1 function, extract JSON</td><td>Research 10 files, review code</td><td>"Fix bug X, tạo PR"</td></tr>
+</table>
+
+<div class="callout">
+<strong>Tóm gọn:</strong> Inline = "làm tại chỗ, tôi xem". Subagent = "giao việc, báo kết quả". Dispatch = "giao outcome, hệ thống tự xử lý".
+</div>
+
+<!-- ─── A.2 ─── -->
+<h3 id="a2">A.2. Khi nào chọn cái nào?</h3>
+
+<table>
+<tr><th>Tình huống</th><th>Chọn</th><th>Lý do</th></tr>
+<tr><td>Sửa 1 bug nhỏ, 1 file</td><td>Inline</td><td>Nhanh, không overhead</td></tr>
+<tr><td>Hỏi "giải thích hàm này"</td><td>Inline</td><td>Output ngắn, không cần tool loop</td></tr>
+<tr><td>Research codebase (10+ file)</td><td>Subagent</td><td>Tránh đầy context chính</td></tr>
+<tr><td>Tạo feature mới nhiều file</td><td>Subagent</td><td>Cần không gian suy nghĩ riêng</td></tr>
+<tr><td>Muốn kiểm soát từng bước</td><td>Inline</td><td>Có thể steer/can thiệp</td></tr>
+<tr><td>Context window gần đầy</td><td>Subagent</td><td>Tránh overflow</td></tr>
+<tr><td>Task lớn, không cần steer</td><td>Dispatch</td><td>Background, platform quản lý lifecycle</td></tr>
+<tr><td>Cần review unbiased</td><td>Subagent</td><td>Fresh context, không bị bias từ conversation</td></tr>
+</table>
+
+<!-- ─── A.3 ─── -->
+<h3 id="a3">A.3. Context Window: chia sẻ hay tách biệt?</h3>
+
+<h4>Inline — CHIA SẺ context</h4>
+<pre><code>┌─────────────────────────────────────────────────┐
+│  Session context window (ví dụ 200k tokens)     │
+│                                                 │
+│  [system prompt]                                │
+│  [user message 1]                               │
+│  [agent response 1]                             │
+│  [user message 2]                               │
+│  [agent đọc file A — inline]  ← chiếm slot     │
+│  [agent đọc file B — inline]  ← chiếm slot     │
+│  [agent generate code]        ← thêm vào       │
+│  ...context càng dài, càng gần limit...         │
+│                                                 │
+│  ⚠️ Khi đầy → compact/truncate → MẤT thông tin  │
+└─────────────────────────────────────────────────┘</code></pre>
+<p>Mọi thứ inline làm <strong>tích lũy trong cùng 1 context window</strong>. Đọc 10 file = 10 file nằm trong context. Generate code dài = thêm. Đến khi đầy → compact → mất thông tin đầu conversation.</p>
+
+<h4>Subagent — TÁCH context</h4>
+<pre><code>┌──────────────────────────┐     ┌──────────────────────────────┐
+│  Main session context    │     │  Subagent context (RIÊNG)    │
+│                          │     │                              │
+│  [system prompt]         │     │  [subagent instructions]     │
+│  [conversation history]  │     │  [task prompt từ main]       │
+│  [main agent reasoning]  │     │  [đọc file X, Y, Z]         │
+│                          │     │  [tool calls]                │
+│  ...                     │     │  [generate output]           │
+│                          │     │                              │
+│  [nhận SUMMARY từ sub] ◄─────── [trả summary/artifact]       │
+│  (chỉ vài trăm tokens)  │     │  (150k tokens work bên trong)│
+└──────────────────────────┘     └──────────────────────────────┘</code></pre>
+<p>Subagent có <strong>context window riêng</strong>. Main agent chỉ nhận output tóm tắt — không nhận toàn bộ reasoning/file content bên trong.</p>
+
+<h4>Hệ quả thực tế của context model</h4>
+<table>
+<tr><th>Vấn đề</th><th>Inline</th><th>Subagent</th></tr>
+<tr><td>Main context bị đầy?</td><td><strong>Có</strong> — mọi thứ tích lũy</td><td><strong>Không</strong> — chỉ nhận summary</td></tr>
+<tr><td>Sub thấy conversation history?</td><td>N/A</td><td><strong>Không</strong> — chỉ thấy task prompt</td></tr>
+<tr><td>Parallel work?</td><td>Không — sequential</td><td><strong>Có</strong> — nhiều sub đồng thời</td></tr>
+<tr><td>Risk mất thông tin?</td><td>Có khi compact</td><td>Có — sub thiếu context nếu prompt không đủ</td></tr>
+<tr><td>Cost model</td><td>Tokens tích lũy trong 1 window</td><td>Mỗi sub = window riêng, tổng có thể cao hơn</td></tr>
+</table>
+
+<div class="callout callout-warn">
+<strong>Trade-off chính:</strong> Inline giữ full context nhưng bị đầy. Subagent không bị đầy main nhưng thiếu context — bạn phải đưa đủ thông tin trong task prompt cho nó.
+</div>
+
+<!-- ─── A.4 ─── -->
+<h3 id="a4">A.4. Subagent có thể dùng model khác không?</h3>
+
+<p><strong>CÓ</strong> — hầu hết platform cho phép mỗi subagent dùng model riêng.</p>
+
+<table>
+<tr><th>Platform</th><th>Subagent dùng model khác?</th><th>Cách cấu hình</th></tr>
+<tr><td>Claude Code</td><td>Có</td><td><code>.claude/agents/*.md</code> — field <code>model:</code></td></tr>
+<tr><td>Kiro CLI</td><td>Có</td><td>Server-side routing per agent role</td></tr>
+<tr><td>OpenAI Agents SDK</td><td>Có</td><td><code>Agent(model="gpt-4o-mini")</code></td></tr>
+</table>
+
+<h4>Ví dụ Claude Code custom subagent</h4>
+<pre><code># .claude/agents/researcher.md
+---
+name: researcher
+description: Research codebase and summarize findings
+tools: Read, Grep, Glob
+model: haiku
+---
+You are a research agent. Read files and summarize findings concisely.
+
+# .claude/agents/security-reviewer.md
+---
+name: security-reviewer
+description: Reviews code for security vulnerabilities
+tools: Read, Grep, Glob
+model: opus
+---
+You are a security-focused reviewer. Be thorough and critical.</code></pre>
+
+<h4>Model routing guidelines</h4>
+<table>
+<tr><th>Loại task</th><th>Model phù hợp</th><th>Lý do</th></tr>
+<tr><td>Classify/route đơn giản</td><td>Nhỏ/nhanh (Haiku, gpt-4o-mini)</td><td>Rẻ, nhanh, đủ tốt</td></tr>
+<tr><td>Research codebase dài</td><td>Trung bình (Sonnet)</td><td>Cần synthesis tốt</td></tr>
+<tr><td>Security review</td><td>Mạnh nhất (Opus, o1)</td><td>Cần reasoning sâu</td></tr>
+<tr><td>Generate boilerplate</td><td>Nhỏ</td><td>Không cần reasoning phức tạp</td></tr>
+<tr><td>Fix loop sau 3 rounds thất bại</td><td>Nâng 1 tier</td><td>Fresh eyes + capability bump</td></tr>
+</table>
+
+<div class="callout callout-danger">
+<strong>Nguyên tắc quan trọng:</strong> Model khác KHÔNG thay đổi quyền. Capability selection và authorization là hai policy độc lập. Subagent dùng model mạnh hơn ≠ được phép làm nhiều hơn.
+</div>
+
+<!-- ─── A.5 ─── -->
+<h3 id="a5">A.5. Skills là gì và hoạt động thế nào?</h3>
+
+<p>Theo <a href="https://agentskills.io/specification">Agent Skills Specification</a> (open standard, Anthropic khởi xướng):</p>
+
+<blockquote>
+<strong>Skill</strong> = một folder chứa file <code>SKILL.md</code> với YAML frontmatter (name, description) và Markdown instructions. Có thể kèm <code>scripts/</code>, <code>references/</code>, <code>assets/</code>.
+</blockquote>
+
+<h4>Progressive disclosure — 3 giai đoạn load</h4>
+<table>
+<tr><th>Giai đoạn</th><th>Gì được load?</th><th>Token cost</th></tr>
+<tr><td><strong>1. Discovery</strong></td><td>Chỉ name + description</td><td>~100 tokens/skill</td></tr>
+<tr><td><strong>2. Activation</strong></td><td>Full SKILL.md body</td><td>&lt; 5000 tokens (khuyến nghị)</td></tr>
+<tr><td><strong>3. Execution</strong></td><td>Scripts, references, assets khi cần</td><td>Tùy file</td></tr>
+</table>
+
+<h4>Skill format</h4>
+<pre><code># .claude/skills/deep-review/SKILL.md
+---
+name: deep-review
+description: Comprehensive code review that checks security,
+  performance, and style in parallel.
+allowed-tools: Read Grep Glob
+---
+
+Run three parallel subagent reviews on the staged changes:
+1. Security review
+2. Performance review  
+3. Style review
+
+Synthesize findings into a single summary.</code></pre>
+
+<h4>Skill vs Subagent vs Document — phân biệt</h4>
+<table>
+<tr><th></th><th>Skill</th><th>Subagent</th><th>Document</th></tr>
+<tr><td><strong>Bản chất</strong></td><td>Knowledge/recipe agent đọc WHILE working</td><td>Worker riêng chạy tách biệt</td><td>Context cho human/agent</td></tr>
+<tr><td><strong>Metaphor</strong></td><td>Tờ cheat sheet trên bàn</td><td>Giao intern đi library</td><td>Sách tham khảo trên kệ</td></tr>
+<tr><td><strong>Chiếm context?</strong></td><td>Có — load vào main window</td><td>Không — window riêng</td><td>Có nếu được đọc</td></tr>
+<tr><td><strong>Tự execute?</strong></td><td>Không — agent execute theo instructions</td><td>Có — chạy độc lập</td><td>Không</td></tr>
+<tr><td><strong>Authority?</strong></td><td>Không — chỉ hướng dẫn</td><td>Không — chỉ execute trong scope</td><td>Không</td></tr>
+</table>
+
+<!-- ─── A.6 ─── -->
+<h3 id="a6">A.6. Subagent có thể dùng Skills không?</h3>
+
+<div class="callout callout-danger">
+<strong>Trả lời: KHÔNG mặc định.</strong> Subagent bắt đầu "sạch" — không inherit skills đã load của main agent.
+</div>
+
+<p>Theo <a href="https://claude.com/blog/subagents-in-claude-code">Anthropic official blog</a>:</p>
+<blockquote>"Each subagent starts fresh, unburdened by the history of the conversation <strong>or invoked skills</strong>."</blockquote>
+
+<h4>3 Scenarios thực tế</h4>
+
+<table>
+<tr><th>Scenario</th><th>Mô tả</th><th>Kết quả</th></tr>
+<tr>
+  <td><strong>1. Default</strong><br>Sub không biết skills</td>
+  <td>Main activate skill "design". Spawn sub "implement component".</td>
+  <td>Sub KHÔNG có skill "design" → code theo generic knowledge → có thể sai design system.</td>
+</tr>
+<tr>
+  <td><strong>2. Knowledge injection</strong><br>(Pattern phổ biến nhất)</td>
+  <td>Main activate skill "design", extract relevant tokens. Inject vào sub prompt: "Use primary=#2d5be3, spacing=8px".</td>
+  <td>Sub dùng thông tin đã được inject → output đúng design system.</td>
+</tr>
+<tr>
+  <td><strong>3. Configured sub</strong><br>(SDK/platform specific)</td>
+  <td>Custom subagent có instructions riêng hoặc SDK cấp <code>skills: ["design"]</code>.</td>
+  <td>Sub có thể discover/activate skills nếu platform cho phép và Skill tool được cấp.</td>
+</tr>
+</table>
+
+<h4>Tại sao thiết kế như vậy?</h4>
+<ol>
+  <li><strong>Context isolation</strong> — Nếu sub auto-load tất cả skills → context bị bloat, mất lợi ích isolation.</li>
+  <li><strong>Least privilege</strong> — "Security reviewer" không cần skill "design system".</li>
+  <li><strong>Predictability</strong> — Nếu sub tự activate skills, behavior khó predict.</li>
+  <li><strong>Cost</strong> — 3 skills × 8000 tokens = 24k tokens mất trong mỗi sub window.</li>
+</ol>
+
+<h4>Pattern đúng: Main agent là coordinator</h4>
+<pre><code>┌─────────────────────────────────────────────────────────────┐
+│  MAIN AGENT (coordinator)                                   │
+│                                                             │
+│  1. Discover + activate skill phù hợp cho task              │
+│  2. Extract relevant knowledge từ skill                     │
+│  3. Compose subagent prompt VỚI knowledge đã extract        │
+│  4. Spawn subagent với prompt + tools + model phù hợp       │
+│  5. Nhận result, validate, synthesize                       │
+│                                                             │
+│  → Main agent BIẾT tất cả skills                            │
+│  → Main agent QUYẾT ĐỊNH sub cần biết gì                    │
+│  → Subagent = worker nhận instruction, không tự tìm skills  │
+└─────────────────────────────────────────────────────────────┘</code></pre>
+
+<!-- ─── A.7 ─── -->
+<h3 id="a7">A.7. Skill có quyền quyết định routing (inline/subagent) không?</h3>
+
+<p><strong>Skill HƯỚNG DẪN routing, nhưng không TỰ CÓ authority.</strong></p>
+
+<h4>Skill CÓ THỂ encode routing logic</h4>
+<pre><code>Skill: "code-review"
+  - Nếu diff &lt; 50 lines → inline review
+  - Nếu diff &gt; 50 lines → spawn subagent "reviewer" với model X
+  - Nếu diff chạm security file → escalate to human</code></pre>
+
+<h4>Skill KHÔNG THỂ</h4>
+<ul>
+  <li>Tự tạo authority mà policy không cho</li>
+  <li>Override permission đã bị deny</li>
+  <li>Bypass human approval</li>
+  <li>Tự quyết định dùng tool bị cấm</li>
+</ul>
+
+<h4>Thứ tự ưu tiên khi quyết định routing</h4>
+<table>
+<tr><th>#</th><th>Ai quyết định</th><th>Mức độ</th><th>Ví dụ</th></tr>
+<tr><td>1</td><td><strong>Policy / Platform</strong></td><td>MUST — hard constraint</td><td>"Production data → PHẢI human approval"</td></tr>
+<tr><td>2</td><td><strong>Skill / Recipe</strong></td><td>SHOULD — routing guidance</td><td>"Research &gt; 5 files → NÊN subagent"</td></tr>
+<tr><td>3</td><td><strong>Agent reasoning</strong></td><td>Final pick trong phạm vi</td><td>Agent thấy task đơn giản → chọn inline</td></tr>
+<tr><td>4</td><td><strong>User override</strong></td><td>Ghi đè tất cả (khi CLI hỏi)</td><td>User chọn "inline" dù skill nói "subagent"</td></tr>
+</table>
+
+<div class="callout">
+<strong>Khi CLI hỏi bạn chọn — chuyện gì đang xảy ra?</strong><br>
+Agent suy nghĩ: skill nói "nên subagent", policy không có constraint, cả hai đều hợp lệ → hỏi user preference. Nếu skill/policy đã rõ ràng, agent tự chọn mà không hỏi.
+</div>
+
+<!-- ─── A.8 ─── -->
+<h3 id="a8">A.8. Tổng hợp: ai biết gì, ai quyết gì?</h3>
+
+<table>
+<tr><th>Capability</th><th>Main agent</th><th>Subagent (default)</th><th>Subagent (configured)</th><th>Skill</th></tr>
+<tr><td>Discover all skills</td><td><strong>Có</strong></td><td>Không</td><td>Có thể (SDK option)</td><td>—</td></tr>
+<tr><td>Activate skills on demand</td><td><strong>Có</strong></td><td>Không</td><td>Có thể nếu Skill tool được cấp</td><td>—</td></tr>
+<tr><td>Điều phối skills cho workers</td><td><strong>Có</strong></td><td>Không</td><td>Không</td><td>—</td></tr>
+<tr><td>Quyết định routing</td><td><strong>Có</strong> (theo policy)</td><td>Không — chỉ execute</td><td>Không</td><td>Hướng dẫn (SHOULD)</td></tr>
+<tr><td>Dùng model khác</td><td>Mặc định session model</td><td><strong>Có</strong> — per config</td><td><strong>Có</strong></td><td>—</td></tr>
+<tr><td>Có authority?</td><td>Không tự có — theo policy</td><td>Không</td><td>Không</td><td><strong>Không bao giờ</strong></td></tr>
+</table>
+
+<!-- ─── A.9 ─── -->
+<h3 id="a9">A.9. Ưu nhược điểm tổng hợp</h3>
+
+<table>
+<tr><th>Tiêu chí</th><th>Inline</th><th>Subagent</th><th>Dispatch</th></tr>
+<tr><td><strong>Ưu điểm</strong></td>
+  <td>
+    <ul><li>Nhanh, không overhead</li><li>Full context available</li><li>Có thể steer real-time</li><li>Chi phí thấp nhất</li></ul>
+  </td>
+  <td>
+    <ul><li>Không bloat main context</li><li>Parallel execution</li><li>Isolated permissions</li><li>Fresh perspective (unbiased)</li></ul>
+  </td>
+  <td>
+    <ul><li>Không block user</li><li>Platform quản lý lifecycle</li><li>Phù hợp task lớn/lâu</li><li>Có approval flow riêng</li></ul>
+  </td>
+</tr>
+<tr><td><strong>Nhược điểm</strong></td>
+  <td>
+    <ul><li>Context bị đầy dần</li><li>Không parallel</li><li>Chất lượng giảm khi task lớn</li><li>Context pollution</li></ul>
+  </td>
+  <td>
+    <ul><li>Không thấy conversation history</li><li>Overhead khởi tạo</li><li>Có thể miss context quan trọng</li><li>Tổng cost cao hơn</li></ul>
+  </td>
+  <td>
+    <ul><li>Không can thiệp giữa chừng</li><li>Phụ thuộc platform</li><li>Feedback loop chậm</li><li>Khó debug khi sai</li></ul>
+  </td>
+</tr>
+</table>
+
+<!-- ─── A.10 ─── -->
+<h3 id="a10">A.10. Thuật ngữ theo từng platform</h3>
+
+<table>
+<tr><th>Concept</th><th>Claude Code</th><th>Kiro CLI</th><th>OpenAI Codex/SDK</th><th>Spec (tài liệu này)</th></tr>
+<tr><td>Làm tại chỗ</td><td>Foreground / main session</td><td>Main agent / inline</td><td>Inline execution</td><td>Inline generation</td></tr>
+<tr><td>Giao worker riêng</td><td>Subagent / Task tool</td><td>orchestrate_subagent</td><td>Background agent</td><td>Subagent</td></tr>
+<tr><td>Giao task nền</td><td>Background (Ctrl+B)</td><td>Background task</td><td>Codex background</td><td>Dispatch</td></tr>
+<tr><td>Recipe/knowledge</td><td>Skill (SKILL.md)</td><td>Skill (disclose_context)</td><td>—</td><td>Skill / workflow recipe</td></tr>
+<tr><td>Custom specialist</td><td>.claude/agents/*.md</td><td>Custom agent</td><td>Agent() config</td><td>Agent definition</td></tr>
+</table>
+
+<!-- ─── A.11 ─── -->
+<!-- ─── A.12 ─── -->
+<h3 id="a12">A.12. Custom Skill Routing Authority — Skill có quyền quyết định inline/subagent không?</h3>
+
+<div class="callout callout-success">
+<strong>Trả lời: CÓ.</strong> Khi bạn define custom skill, bạn có quyền chỉ định routing (inline/subagent) trong instructions. Agent sẽ follow khi skill được activate. Đây là <em>soft authority</em> (SHOULD) — policy vẫn override.
+</div>
+
+<h4>Cơ chế hoạt động</h4>
+<pre><code>┌─────────────────────────────────────────────────────────────┐
+│  User request match skill description                       │
+│           ↓                                                 │
+│  Agent activate skill → SKILL.md body loaded vào context    │
+│           ↓                                                 │
+│  Body = INSTRUCTIONS agent phải follow                      │
+│           ↓                                                 │
+│  Instructions nói "spawn subagent" → agent spawn            │
+│  Instructions nói "work inline"    → agent work inline      │
+│  Instructions nói "if X then sub"  → agent evaluates + chọn │
+│           ↓                                                 │
+│  Skill instructions ≈ "luật chơi" cho loại task đó          │
+│  Agent = "người chơi" follow luật                           │
+│  Policy = "trọng tài" có tiếng nói cuối                    │
+│  User = "chủ sân" override tất cả khi muốn                 │
+└─────────────────────────────────────────────────────────────┘</code></pre>
+
+<h4>Bạn có thể define gì trong skill?</h4>
+<table>
+<tr><th>Bạn muốn</th><th>Viết trong SKILL.md</th><th>Agent sẽ...</th></tr>
+<tr><td>Luôn inline</td><td>"Work inline. Do NOT spawn subagents."</td><td>Làm inline</td></tr>
+<tr><td>Luôn subagent</td><td>"Spawn a subagent for each step."</td><td>Spawn subagents</td></tr>
+<tr><td>Conditional routing</td><td>"If diff &lt; 50 lines: inline. If &gt; 50: subagent."</td><td>Evaluate và chọn</td></tr>
+<tr><td>Chỉ định model cho sub</td><td>"Use haiku for research, opus for review."</td><td>Route model theo instruction</td></tr>
+<tr><td>Chỉ định tools cho sub</td><td>"Research sub: read-only. Impl sub: full edit."</td><td>Giới hạn tools per sub</td></tr>
+<tr><td>Parallel subs</td><td>"Run these 3 reviews in parallel."</td><td>Spawn parallel workers</td></tr>
+<tr><td>Sequential pipeline</td><td>"Step 1 → Step 2 → Step 3, each as subagent."</td><td>Chạy tuần tự pipeline</td></tr>
+</table>
+
+<h4>Giới hạn — Skill ≠ Enforcement</h4>
+<table>
+<tr><th>Skill CÓ THỂ</th><th>Skill KHÔNG THỂ</th></tr>
+<tr><td>Hướng dẫn "dùng subagent" → agent follow</td><td>Guarantee 100% compliance (LLM có thể deviate)</td></tr>
+<tr><td>Chỉ định model → agent dispatch với model đó</td><td>Override platform policy cấm model</td></tr>
+<tr><td>Nói "sub chỉ read-only" → agent config sub</td><td>Bypass tool allowlist của platform</td></tr>
+<tr><td>Encode conditional logic phức tạp</td><td>Bỏ qua human approval matrix</td></tr>
+<tr><td>Chỉ định output format, stop conditions</td><td>Tạo authority mới mà policy deny</td></tr>
+</table>
+
+<h4>Mức tin cậy: agent follow skill instructions tốt đến đâu?</h4>
+<table>
+<tr><th>Scenario</th><th>Compliance</th><th>Lưu ý</th></tr>
+<tr><td>Skill nói rõ "spawn subagent" + task rõ ràng</td><td><strong>~95%+</strong></td><td>Cao nhất khi structure rõ</td></tr>
+<tr><td>Skill nói conditional routing</td><td><strong>~85-90%</strong></td><td>Agent đôi khi misjudge condition</td></tr>
+<tr><td>Skill nói "NEVER sub" nhưng task rất lớn</td><td><strong>~80%</strong></td><td>Agent có thể override vì self-preservation</td></tr>
+<tr><td>Skill phức tạp, nhiều edge case</td><td><strong>~70-85%</strong></td><td>Cần eval/test để calibrate</td></tr>
+</table>
+
+<div class="callout callout-warn">
+<strong>Vì vậy spec viết:</strong> "Skill chỉ đáng tin như <strong>policy và eval</strong> đi kèm." Nếu cần guaranteed routing → dùng deterministic enforcement (hooks, platform config), không chỉ prompt instructions.
+</div>
+
+<!-- ─── A.13 ─── -->
+<h3 id="a13">A.13. Skill Scenarios — Đầy đủ kịch bản tạo skill</h3>
+
+<p>Dưới đây là các kịch bản thực tế với example SKILL.md hoàn chỉnh. Mỗi kịch bản minh họa một routing pattern khác nhau.</p>
+
+<!-- Scenario 1 -->
+<h4>Kịch bản 1: Skill luôn dùng subagent — "Implement via Delegation"</h4>
+<p><strong>Use case:</strong> Mọi implementation đều delegate cho subagent. Main session chỉ coordinate.</p>
+<pre><code># .claude/skills/impl-via-subagent/SKILL.md
+---
+name: impl-via-subagent
+description: Implement features by delegating to focused subagents.
+  Use when implementing any code change from a plan, spec, or ticket.
+  Do not use for questions, explanations, or single-line fixes.
+allowed-tools: Task Read Glob Grep
+---
+
+## Principle
+Main session is COORDINATOR ONLY. Never write implementation code here.
+All code changes happen inside subagents with isolated context.
+
+## Process
+
+### 1. Understand the task
+- Read the spec/plan/ticket
+- Identify independent subtasks
+- Map each subtask to files/components affected
+
+### 2. For each independent subtask, dispatch implementer subagent:
+- **Prompt:** task brief + relevant file paths + constraints
+- **Model:** sonnet (default) | haiku (if mechanical/boilerplate)
+- **Tools:** Read, Write, Edit, Glob, Grep, Bash
+- **Output contract:** status, commits, test summary, concerns
+
+### 3. After each subtask, dispatch reviewer subagent:
+- **Prompt:** diff file + spec requirements + constraints
+- **Model:** sonnet
+- **Tools:** Read, Glob, Grep (READ-ONLY)
+- **Output contract:** spec compliance verdict, findings list
+
+### 4. Handle review results:
+- All pass → mark subtask complete
+- Findings → resume implementer with findings (max 3 rounds)
+- Round 4+ → escalate model tier
+- Round 5 still failing → STOP, report to human
+
+### 5. After all subtasks: final whole-branch review
+- Model: most capable available (opus)
+- Scope: full branch diff vs main
+
+## Rules
+- NEVER implement code inline in this session
+- NEVER paste large diffs/file contents into subagent prompts — use file paths
+- NEVER dispatch parallel implementers on overlapping files
+- Each subagent gets EXACTLY what it needs, nothing more
+- Preserve all commit hashes in progress tracking
+
+## Stop conditions
+- Spec ambiguity that cannot be resolved from available docs
+- Conflicting requirements between tasks
+- Security/auth changes not explicitly in spec
+- Any destructive action on production data</code></pre>
+
+<!-- Scenario 2 -->
+<h4>Kịch bản 2: Skill luôn inline — "Quick Patch"</h4>
+<p><strong>Use case:</strong> Fix bug nhỏ, single-file, không cần overhead spawn subagent.</p>
+<pre><code># .claude/skills/quick-patch/SKILL.md
+---
+name: quick-patch
+description: Fix simple bugs inline without subagent overhead.
+  Use for single-file fixes, typos, small refactors, or config changes.
+  Do NOT use if fix touches more than 3 files.
+allowed-tools: Read Write Edit Glob Grep Bash
+---
+
+## Principle
+Work INLINE in current session. Do NOT spawn subagents.
+Subagent overhead is not justified for small changes.
+
+## Process
+
+1. **Identify:** Read the relevant file(s), locate the bug
+2. **Fix:** Apply the minimal change that resolves the issue
+3. **Test:** Run affected tests (unit first, then integration if relevant)
+4. **Verify:** Confirm fix addresses the reported issue
+5. **Report:** State what was changed and why, with test evidence
+
+## Rules
+- Do NOT spawn subagents — work inline
+- Do NOT refactor surrounding code — fix only the bug
+- Do NOT add features beyond what's needed for the fix
+- If fix requires > 3 files → STOP, suggest using impl-via-subagent instead
+- If root cause is unclear → suggest research subagent first
+
+## Output format
+```
+Fix: [one-line description]
+Files changed: [list]
+Tests: [pass/fail, which ones]
+Confidence: [high/medium/low]
+```</code></pre>
+
+<!-- Scenario 3 -->
+<h4>Kịch bản 3: Skill conditional routing — "Adaptive Review"</h4>
+<p><strong>Use case:</strong> Tự động chọn inline/subagent dựa trên kích thước và độ phức tạp.</p>
+<pre><code># .claude/skills/adaptive-review/SKILL.md
+---
+name: adaptive-review
+description: Review code changes with routing based on diff size and risk.
+  Use when reviewing staged changes, PRs, or diffs before commit.
+  Automatically chooses inline or subagent based on complexity.
+allowed-tools: Task Read Glob Grep Bash
+---
+
+## Routing Decision Tree
+
+```
+Diff size?
+├── ≤ 30 lines, single file, no security implications
+│   └── INLINE review (fast, no overhead)
+├── 31-200 lines OR 2-5 files OR touches auth/payment
+│   └── SINGLE subagent review (focused, isolated)
+└── > 200 lines OR > 5 files OR touches infra/deploy
+    └── PARALLEL subagents (security + performance + style)
+```
+
+## Path A: Inline Review (small/simple)
+1. Read the diff
+2. Check against project patterns
+3. Report findings inline
+4. Severity: info/warning only (no blocking for small diffs)
+
+## Path B: Single Subagent Review (medium)
+- **Model:** sonnet
+- **Tools:** Read, Glob, Grep (read-only)
+- **Prompt:** diff file path + relevant project conventions
+- **Output:** findings list with severity, file:line, recommendation
+
+## Path C: Parallel Subagent Reviews (large/risky)
+Dispatch THREE subagents simultaneously:
+
+### Security reviewer
+- **Model:** opus (highest reasoning for security)
+- **Focus:** injection, auth gaps, data exposure, dependencies
+- **Output:** security findings + severity
+
+### Performance reviewer
+- **Model:** sonnet
+- **Focus:** N+1 queries, memory leaks, blocking ops, unnecessary iterations
+- **Output:** performance findings + impact estimate
+
+### Style reviewer
+- **Model:** haiku (sufficient for pattern matching)
+- **Focus:** project conventions, naming, structure, documentation
+- **Output:** style findings + suggestions
+
+### Synthesis (main agent)
+After all subagents return:
+1. Merge findings, deduplicate
+2. Priority-rank: Critical → Important → Minor → Info
+3. Present single unified report
+
+## Risk escalation
+- Any Critical security finding → flag for human review
+- > 3 Important findings → suggest holding merge
+- Auth/payment changes → ALWAYS use Path C regardless of size</code></pre>
+
+<!-- Scenario 4 -->
+<h4>Kịch bản 4: Skill pipeline — "Feature Discovery → Design → Implement"</h4>
+<p><strong>Use case:</strong> Workflow multi-phase, mỗi phase là subagent riêng, handoff qua file.</p>
+<pre><code># .claude/skills/feature-pipeline/SKILL.md
+---
+name: feature-pipeline
+description: End-to-end feature development as a staged pipeline.
+  Use when building a new feature from scratch that needs research,
+  design, implementation, and verification phases.
+allowed-tools: Task Read Write Edit Glob Grep Bash
+---
+
+## Pipeline Architecture
+
+```
+Phase 1: Research    →  Phase 2: Design    →  Phase 3: Implement  →  Phase 4: Verify
+(subagent: reader)      (subagent: designer)   (subagent: builder)    (subagent: tester)
+     ↓                       ↓                      ↓                      ↓
+research-report.md      design-doc.md          implementation        test-report.md
+```
+
+Each phase is a SEPARATE subagent. Handoff via files, not context.
+
+## Phase 1: Research (subagent)
+- **Model:** sonnet
+- **Tools:** Read, Glob, Grep (read-only)
+- **Task:** Explore codebase, find relevant patterns, existing implementations
+- **Output file:** `.task/research-report.md`
+  - Relevant files and their roles
+  - Existing patterns to follow
+  - Potential conflicts or dependencies
+  - Recommended approach
+
+## Phase 2: Design (subagent)
+- **Model:** opus (needs design judgment)
+- **Tools:** Read, Write, Glob, Grep
+- **Input:** research-report.md + original spec
+- **Task:** Create technical design with interfaces, data flow, edge cases
+- **Output file:** `.task/design-doc.md`
+  - Component architecture
+  - API contracts / interfaces
+  - State transitions
+  - Error handling strategy
+  - Migration / backward compatibility notes
+
+## Phase 3: Implement (subagent per component)
+- **Model:** sonnet (or haiku for mechanical parts)
+- **Tools:** Read, Write, Edit, Glob, Grep, Bash
+- **Input:** design-doc.md + specific component assignment
+- **Task:** Implement one component, write tests, commit
+- **Output:** status + commits + test results
+- **Note:** Multiple implementer subs OK if components are independent
+
+## Phase 4: Verify (subagent)
+- **Model:** opus (needs thorough verification)
+- **Tools:** Read, Glob, Grep, Bash (read-only + test execution)
+- **Input:** design-doc.md + full branch diff + test results
+- **Task:** Verify implementation matches design, run integration tests
+- **Output file:** `.task/test-report.md`
+  - Design compliance matrix
+  - Test coverage analysis
+  - Integration test results
+  - Remaining gaps or risks
+
+## Coordination rules (main agent)
+- NEVER skip phases — even if "obvious"
+- NEVER implement in main session — coordinate only
+- Review each phase output BEFORE dispatching next phase
+- If phase output is insufficient → re-dispatch with feedback, not next phase
+- Track progress: `.task/progress.md`
+
+## Stop conditions
+- Research finds conflicting existing implementations → escalate
+- Design reveals scope significantly larger than spec → escalate
+- Implementation fails > 5 fix rounds → escalate
+- Verification finds critical design flaw → loop back to Phase 2</code></pre>
+
+<!-- Scenario 5 -->
+<h4>Kịch bản 5: Skill hybrid — "Research-then-Act"</h4>
+<p><strong>Use case:</strong> Subagent cho research, inline cho action (dựa trên research result).</p>
+<pre><code># .claude/skills/research-then-act/SKILL.md
+---
+name: research-then-act
+description: Research using subagent, then act inline based on findings.
+  Use when you need to understand something before making a change,
+  but the change itself is straightforward once understood.
+allowed-tools: Task Read Write Edit Glob Grep Bash
+---
+
+## Two-phase approach
+
+### Phase 1: Research (SUBAGENT — isolated context)
+Dispatch a research subagent to explore without polluting main context.
+
+- **Model:** sonnet
+- **Tools:** Read, Glob, Grep (read-only)
+- **Prompt template:**
+  "Research: [specific question]. Find all relevant files, patterns,
+   and constraints. Return a summary of:
+   1. How it currently works (files, flow, key functions)
+   2. What constraints exist (types, tests, dependencies)
+   3. Recommended approach for [the change]
+   Keep summary under 500 words."
+
+- **Output:** concise summary (NOT full file contents)
+
+### Phase 2: Act (INLINE — main session)
+Based on research summary, implement the change inline.
+
+- Read specific files identified by research
+- Apply the change
+- Run tests
+- Report result
+
+## Why hybrid?
+- Research can read 20+ files → would bloat main context if inline
+- Action is small/focused → subagent overhead not justified
+- Main session keeps research SUMMARY (small) + does focused work
+
+## Decision boundary
+- If research reveals change is larger than expected (> 5 files):
+  → Switch to impl-via-subagent skill
+- If research reveals ambiguity in spec:
+  → STOP, present findings and questions to human
+
+## Anti-patterns
+- Do NOT do research inline for complex questions (context pollution)
+- Do NOT delegate action to subagent for simple changes (overhead)
+- Do NOT ignore research findings and "just try something"</code></pre>
+
+<!-- Scenario 6 -->
+<h4>Kịch bản 6: Skill với model escalation — "Progressive Difficulty"</h4>
+<p><strong>Use case:</strong> Bắt đầu cheap, nâng model khi task khó hơn expected.</p>
+<pre><code># .claude/skills/progressive-difficulty/SKILL.md
+---
+name: progressive-difficulty
+description: Start with cheapest model, escalate when stuck.
+  Use for tasks where difficulty is uncertain upfront.
+  Optimizes cost by not defaulting to most expensive model.
+allowed-tools: Task Read Write Edit Glob Grep Bash
+---
+
+## Model Ladder
+
+```
+Level 1: haiku    → mechanical tasks, clear specs, boilerplate
+Level 2: sonnet   → multi-file, needs reasoning, pattern matching
+Level 3: opus     → architecture, security, deep analysis
+```
+
+## Process
+
+### Attempt 1 — Level 1 (haiku)
+Dispatch subagent with cheapest model.
+- If succeeds (tests pass, review clean) → done
+- If fails with clear error → fix at same level (1 retry)
+- If fails with reasoning issue → escalate
+
+### Attempt 2 — Level 2 (sonnet)
+Re-dispatch with standard model + failure context.
+- Include: what failed, why, error messages
+- If succeeds → done
+- If fails after 2 retries → escalate
+
+### Attempt 3 — Level 3 (opus)
+Re-dispatch with most capable model + all prior context.
+- Include: both prior attempts, what was tried
+- If succeeds → done
+- If fails → STOP, report to human
+
+## Cost tracking
+After completion, note in output:
+- Which level succeeded
+- Total attempts
+- Estimated token cost saved vs defaulting to opus
+
+## Rules
+- ALWAYS start at Level 1 unless task is obviously complex
+- Obvious complexity signals: security, multi-service, data migration
+- NEVER skip levels (even if "probably needs opus")
+- Each level gets max 2 attempts before escalation
+- Escalation carries context — don't start from scratch</code></pre>
+
+<!-- Scenario 7 -->
+<h4>Kịch bản 7: Skill với human escalation — "Guardrailed Implementation"</h4>
+<p><strong>Use case:</strong> Skill define rõ khi nào dừng hỏi human thay vì tự quyết.</p>
+<pre><code># .claude/skills/guardrailed-impl/SKILL.md
+---
+name: guardrailed-impl
+description: Implement with explicit guardrails and human checkpoints.
+  Use for changes in sensitive areas (auth, payment, data, infra).
+  Prioritizes safety over speed.
+allowed-tools: Task Read Write Edit Glob Grep Bash
+---
+
+## Guardrail Matrix
+
+| Trigger | Action | Continue condition |
+|---------|--------|-------------------|
+| Touches auth/IAM | STOP → present impact to human | Human approves |
+| Touches payment logic | STOP → present impact to human | Human approves |
+| Deletes data/records | STOP → present scope to human | Human approves |
+| Modifies deploy/infra | STOP → present change to human | Human approves |
+| Spec ambiguity found | STOP → present options to human | Human chooses |
+| Test fails unexpectedly | Retry once, then STOP | Fix identified OR human decides |
+| Touches > 10 files | PAUSE → present plan to human | Human approves plan |
+
+## Process
+
+### Pre-flight (inline — fast check)
+1. Read spec and identify affected areas
+2. Check against guardrail matrix
+3. If any trigger matches → STOP immediately, present to human
+4. If clear → proceed to implementation
+
+### Implementation (subagent — isolated)
+- **Model:** sonnet (minimum — opus for security areas)
+- **Tools:** Read, Write, Edit, Glob, Grep, Bash
+- **Constraint:** subagent MUST check guardrail matrix before each write
+- **Output:** changes + guardrail check results
+
+### Post-implementation (inline — synthesis)
+1. Review subagent output
+2. Verify no guardrail was violated
+3. Run tests
+4. Present summary to human with:
+   - What changed and why
+   - Which guardrails were checked
+   - Test evidence
+   - Rollback steps if needed
+
+## Rules
+- When in doubt → STOP (fail-closed, not fail-open)
+- NEVER assume human approval for guardrailed actions
+- NEVER batch multiple guardrailed changes in one approval
+- Each sensitive change = separate human checkpoint
+- Document every guardrail check in output (even "passed")</code></pre>
+
+<!-- Summary table -->
+<h4>Tổng hợp: 7 kịch bản routing patterns</h4>
+<table>
+<tr><th>#</th><th>Pattern</th><th>Routing</th><th>Khi nào dùng</th><th>Model strategy</th></tr>
+<tr><td>1</td><td>Impl via Delegation</td><td>Always subagent</td><td>Feature implementation từ spec</td><td>Sonnet default, escalate khi stuck</td></tr>
+<tr><td>2</td><td>Quick Patch</td><td>Always inline</td><td>Bug fix nhỏ, single-file</td><td>Session model (không spawn)</td></tr>
+<tr><td>3</td><td>Adaptive Review</td><td>Conditional (size/risk)</td><td>Code review trước commit/merge</td><td>Haiku→Sonnet→Opus theo risk</td></tr>
+<tr><td>4</td><td>Feature Pipeline</td><td>Sequential subagents</td><td>Feature mới from scratch</td><td>Vary per phase</td></tr>
+<tr><td>5</td><td>Research-then-Act</td><td>Hybrid (sub→inline)</td><td>Cần hiểu trước khi sửa</td><td>Sonnet research, session for action</td></tr>
+<tr><td>6</td><td>Progressive Difficulty</td><td>Escalating subagents</td><td>Uncertainty về difficulty</td><td>Haiku→Sonnet→Opus ladder</td></tr>
+<tr><td>7</td><td>Guardrailed Impl</td><td>Sub + human checkpoints</td><td>Sensitive areas (auth, payment)</td><td>Sonnet minimum, Opus for security</td></tr>
+</table>
+
+<!-- Skill authoring checklist -->
+<h4>Checklist khi tạo custom skill</h4>
+<table>
+<tr><th>Yếu tố</th><th>Bắt buộc?</th><th>Mô tả</th></tr>
+<tr><td><code>name</code></td><td>Có</td><td>Lowercase, hyphens, ≤64 chars, match folder name</td></tr>
+<tr><td><code>description</code></td><td>Có</td><td>≤1024 chars. Mô tả WHAT + WHEN to use. Keywords cho matching.</td></tr>
+<tr><td><code>allowed-tools</code></td><td>Không</td><td>Pre-approved tools (experimental)</td></tr>
+<tr><td>Routing decision</td><td>Khuyến nghị</td><td>Nói rõ inline/subagent/conditional + lý do</td></tr>
+<tr><td>Model selection</td><td>Khuyến nghị</td><td>Nêu model cho từng role nếu có subagents</td></tr>
+<tr><td>Process / steps</td><td>Có</td><td>Step-by-step instructions agent follow</td></tr>
+<tr><td>Output contract</td><td>Khuyến nghị</td><td>Format output mong đợi từ mỗi phase/sub</td></tr>
+<tr><td>Stop conditions</td><td>Khuyến nghị</td><td>Khi nào DỪNG thay vì tiếp tục</td></tr>
+<tr><td>Anti-patterns</td><td>Tùy chọn</td><td>Những gì KHÔNG nên làm</td></tr>
+<tr><td>Examples</td><td>Tùy chọn</td><td>Input/output examples cho clarity</td></tr>
+<tr><td><code>references/</code></td><td>Tùy chọn</td><td>Tài liệu chi tiết load on-demand</td></tr>
+<tr><td><code>scripts/</code></td><td>Tùy chọn</td><td>Code agent có thể execute</td></tr>
+<tr><td><code>assets/</code></td><td>Tùy chọn</td><td>Templates, schemas, lookup tables</td></tr>
+</table>
+
+<h4>Skill directory structure hoàn chỉnh</h4>
+<pre><code>.claude/skills/
+└── adaptive-review/
+    ├── SKILL.md                    # Main instructions (≤500 lines)
+    ├── references/
+    │   ├── security-checklist.md   # Load khi cần security review
+    │   ├── performance-patterns.md # Load khi cần perf review
+    │   └── style-guide.md          # Load khi cần style review
+    ├── scripts/
+    │   ├── count-diff-lines.sh     # Helper: đếm diff size
+    │   └── extract-changed-files.sh# Helper: list files changed
+    └── assets/
+        └── review-template.md      # Template cho review output</code></pre>
+
+<div class="callout">
+<strong>Best practices:</strong>
+<ul>
+  <li>Keep SKILL.md ≤ 500 lines — move details to <code>references/</code></li>
+  <li>Description field quyết định KHI NÀO skill activate — viết specific, include trigger keywords</li>
+  <li>Nêu rõ routing decision ngay đầu skill — đừng để agent phải đoán</li>
+  <li>Define stop conditions — skill không chỉ nói "làm gì" mà còn "dừng khi nào"</li>
+  <li>Include anti-patterns — giúp agent tránh sai lầm phổ biến</li>
+  <li>Test skill với eval cases — skill chỉ đáng tin khi có evidence hoạt động đúng</li>
+</ul>
+</div>
+
+<!-- ─── A.14 (renumber old A.11) ─── -->
+<h3 id="a14">A.14. Sources</h3>
+<ul>
+  <li><a href="https://agentskills.io/specification">Agent Skills Specification</a> — open format cho SKILL.md</li>
+  <li><a href="https://agentskills.io/home">Agent Skills Overview</a> — progressive disclosure model</li>
+  <li><a href="https://claude.com/blog/subagents-in-claude-code">Anthropic: How and when to use subagents in Claude Code</a> — official guide</li>
+  <li><a href="https://chipp.ai/engineering/skills-vs-sub-agents">Chipp.ai: Skills vs Sub-Agents</a> — practical comparison</li>
+  <li><a href="https://github.com/obra/superpowers/blob/main/skills/subagent-driven-development/SKILL.md">Subagent-Driven Development Skill</a> — workflow reference</li>
+  <li><a href="https://console.anthropic.com/docs/en/agent-sdk/skills">Anthropic SDK: Agent Skills</a> — SDK skills configuration</li>
+</ul>
+
+</section>
+
+<footer style="margin-top:3rem; padding-top:1rem; border-top:1px solid var(--border); color:var(--text-muted); font-size:0.85em;">
+  <p>Source of truth: <a href="harmes-spec-task-driven-ai-native.md">harmes-spec-task-driven-ai-native.md</a></p>
+  <p>Generated: 28/07/2026 &bull; Tài liệu này được tự động render từ spec markdown.</p>
+</footer>
+
+</body>
+</html>

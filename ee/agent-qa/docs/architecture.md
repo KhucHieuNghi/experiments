@@ -1,6 +1,6 @@
 # ETUS — Architecture & Engineering Deep Dive
 
-> **Version:** July 2026  
+> **Version:** December 2025  
 > **Audience:** Engineers onboarding to the ETUS codebase  
 > **Scope:** Monorepo structure, runtime architecture, execution model, data flow, and subsystem contracts
 
@@ -578,7 +578,7 @@ step: "Click the login button"
 content: "Login button uses role=button with aria-label='Sign In'"
 trustScore: 0.85
 confirmationCount: 3
-lastConfirmed: 2026-07-20T10:00:00Z
+lastConfirmed: 2025-12-08T10:00:00Z
 ```
 
 Observations accumulate trust through repeated confirmation. Low-trust observations decay and can be pruned.
