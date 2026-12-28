@@ -67,7 +67,7 @@ ETUS is an AI-powered testing platform that uses LLMs to autonomously navigate a
 
 ### Prerequisites
 
-- Node.js >= 24
+- Node.js 24.x
 - pnpm 10.6+ (via `corepack enable`)
 - Docker (for hooks — optional for basic web testing)
 
@@ -241,7 +241,7 @@ See full details in [docs/architecture.md](docs/architecture.md).
 
 | Layer | Technology |
 |-------|-----------|
-| Runtime | Node.js >= 24 |
+| Runtime | Node.js 24.x |
 | Language | TypeScript 6 (strict, NodeNext ESM) |
 | LLM | Vercel AI SDK |
 | Web Automation | Playwright |

@@ -155,7 +155,7 @@ function validatePublicPackage(record, allVersions, errors, options = { checkFil
   assert(Array.isArray(record.pkg.keywords) && record.pkg.keywords.length > 0, `${name} must have keywords`, errors)
   assert(!Object.hasOwn(record.pkg, 'author'), `${name} must not declare author metadata`, errors)
   assert(record.pkg.license === requiredLicense, `${name} license must be ${requiredLicense}`, errors)
-  assert(record.pkg.engines?.node === '>=24', `${name} must require Node >=24`, errors)
+  assert(record.pkg.engines?.node === '>=24 <25', `${name} must require Node >=24 <25`, errors)
   assert(record.pkg.publishConfig?.access === 'public', `${name} publishConfig.access must be public`, errors)
   assert(record.pkg.publishConfig?.registry === 'https://registry.npmjs.org/', `${name} publishConfig.registry must be npm`, errors)
   assert(hasPublicRepositoryMetadata(record.pkg), `${name} must have repository, homepage, and bugs metadata`, errors)

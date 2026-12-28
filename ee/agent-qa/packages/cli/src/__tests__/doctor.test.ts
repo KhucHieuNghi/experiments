@@ -163,7 +163,7 @@ describe('doctor command', () => {
     process.env = { ...originalEnv }
   })
 
-  it('Node.js version check passes for v24+', async () => {
+  it('Node.js version check passes for v24.x', async () => {
     Object.defineProperty(process, 'version', { value: 'v24.10.0', writable: true })
 
     await runDoctor()
@@ -172,12 +172,12 @@ describe('doctor command', () => {
     expect(output).toContain('PASS')
   })
 
-  it('Node.js version check fails for v18', async () => {
-    Object.defineProperty(process, 'version', { value: 'v18.20.0', writable: true })
+  it.each(['v18.20.0', 'v26.0.0'])('Node.js version check fails for %s', async (version) => {
+    Object.defineProperty(process, 'version', { value: version, writable: true })
 
     await runDoctor()
     const output = getOutput()
-    expect(output).toContain('requires 24+')
+    expect(output).toContain('requires 24.x')
     expect(output).toContain('FAIL')
   })
 
@@ -749,6 +749,6 @@ targets:
 
     await runDoctor()
     const output = getOutput()
-    expect(output).toContain('Install Node.js 24+')
+    expect(output).toContain('Install Node.js 24.x')
   })
 })

@@ -122,7 +122,7 @@ automation.
 
 ## Package Notes
 
-- Public packages keep `private: false`, Node `>=24`, FSL license metadata,
+- Public packages keep `private: false`, Node `>=24 <25`, FSL license metadata,
   npm publish config, and explicit `files` allowlists.
 - Workspace dependencies between `@etus/agent-*` packages should remain
   `workspace:*` in source manifests.

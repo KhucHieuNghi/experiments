@@ -141,14 +141,14 @@ function padDots(name: string, message: string): string {
 function checkNodeVersion(): DoctorCheck {
   return {
     name: 'Node.js',
-    fixInstructions: 'Install Node.js 24+ from https://nodejs.org/',
+    fixInstructions: 'Install Node.js 24.x from https://nodejs.org/',
     check: async () => {
       const version = process.version
       const major = parseInt(version.slice(1).split('.')[0], 10)
-      if (major >= 24) {
+      if (major === 24) {
         return { status: 'pass', message: version }
       }
-      return { status: 'fail', message: `${version} (requires 24+)` }
+      return { status: 'fail', message: `${version} (requires 24.x)` }
     },
   }
 }
