@@ -1,0 +1,12 @@
+<section><h2>Is the page missing or just hard to find?</h2>
+<p>Start with one URL and the query a customer would use. Inspect the URL in Search Console when you have access. If the page is indexed, examine impressions and the intent of competing results before changing crawl settings.</p>
+<h3>Trace the first broken step</h3>
+<ol><li><strong>Discovery.</strong> Follow a regular link from an indexed page. Make sure its destination appears in the sitemap and that the link still works without a click handler.</li>
+<li><strong>Access.</strong> Fetch the URL as a signed-out visitor. Check each redirect and the final status. A 200 response that contains an error message needs a content fix.</li>
+<li><strong>Eligibility.</strong> Compare robots.txt, the robots meta tag and the X-Robots-Tag header. A blocked crawler may never see a directive inside the page.</li>
+<li><strong>Canonical choice.</strong> Compare the preferred URL in HTML with internal links, the sitemap and the canonical Google selected. Keep translated pages independently addressable.</li>
+<li><strong>Rendering.</strong> Compare the initial HTML with the mobile rendered page. Check that the heading, service details, prices and next action survive a slow script or missing image.</li></ol></section>
+<aside><strong>Worked example</strong><p>A new service page at <code>/repairs/</code> returns 200 but inherits a canonical pointing to <code>/services/</code>. If the repair offer is distinct, give it a self-referencing canonical, update menu links and list the repaired URL in the sitemap. Recheck the live template and the next crawl separately.</p></aside>
+<section><h2>What to record after release</h2><p>Capture the final URL, status, canonical, index directive, referring page and test date. Compare mobile field data by template. For a slow main image, check when its request starts. For layout shifts, inspect images without reserved space. For delayed taps, profile long tasks during the interaction.</p>
+<p>Keep the release test separate from search results. A successful response confirms delivery. Check index status and query performance again after recrawling.</p>
+<p>Read <a href="https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls">Google’s canonical guidance</a> or continue to <a href="/en/aeo/">writing a clear answer</a>.</p></section>

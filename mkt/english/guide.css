@@ -1,0 +1,40 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f5f4ef;color:#161922;font:17px/1.6 system-ui,sans-serif}
+a{color:#095945;text-underline-offset:4px}
+a:hover{color:#963b13}
+header,footer{background:white}
+nav{display:flex;align-items:center;gap:10px 26px;flex-wrap:wrap;font-size:15px;font-weight:650;padding:18px 0}
+header nav,main,footer nav{width:min(1060px,92%);margin:auto}
+.brand{display:flex;align-items:center;gap:10px;color:#161922;margin-right:auto;font-size:19px}
+nav a{text-decoration:none}
+nav a[aria-current],nav a:hover{text-decoration:underline}
+.intro{padding:clamp(32px,6vw,72px) 0 32px}
+.intro p{max-width:68ch;font-size:clamp(18px,2.3vw,22px);color:#434b59;margin-bottom:0}
+.label{color:#095945;font-weight:750;font-size:14px;letter-spacing:.07em;text-transform:uppercase}
+h1,h2,h3{line-height:1.13;letter-spacing:-.035em;text-wrap:balance}
+h1{margin:14px 0;font-size:clamp(38px,6.5vw,72px)}
+h2{font-size:clamp(26px,4vw,36px);margin:0 0 20px}
+h3{font-size:21px;margin:24px 0 10px}
+section,aside{padding:clamp(20px,4vw,44px);background:white;border:1px solid #dfe2e8;border-radius:20px;margin:0 0 24px;scroll-margin-top:16px}
+section>p,section>ol,section>ul,aside>p{max-width:78ch}
+section>:last-child,aside>:last-child{margin-bottom:0}
+aside,details{background:#e7f6f0}
+summary{cursor:pointer;color:#095945;font-weight:700}
+details{border-radius:12px;padding:16px 20px;margin:10px 0}
+details p{margin:10px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.grid>*{background:#dce8ff;padding:20px;border-radius:14px}
+.grid>:nth-child(2){background:#d8f3e8}
+.grid>:nth-child(3){background:#fdeccb}
+.grid>:nth-child(4){background:#eff5c9}
+.grid h3{margin:0 0 10px}
+.grid p{margin:0}
+li{margin:.55em 0;padding-left:.3em}
+ul,ol{padding-left:1.3em}
+code{overflow-wrap:anywhere}
+dt{font-weight:750;margin-top:16px}
+dd{margin:4px 0}
+main{padding-bottom:30px}
+@media(max-width:720px){.brand{width:100%}nav{gap:10px 16px}body{font-size:16px}}
+@media print{header,footer,main nav{display:none}section,aside{padding:8px;border:0}details{break-inside:avoid}details::details-content{content-visibility:visible}}
+button{font:inherit;cursor:pointer;background:#095945;color:white;border:0;border-radius:8px;padding:8px 16px}

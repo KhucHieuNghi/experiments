@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+<defs>
+  <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.4" fill="#095945" opacity=".18"/></pattern>
+  <g id="layer" stroke="#162e28" stroke-width="3" stroke-linejoin="round">
+    <path d="M-178 0v14L0 98l178-84V0" fill="#095945"/>
+    <path d="M-178 0L0-84 178 0 0 84Z"/>
+  </g>
+</defs>
+<rect width="1200" height="630" fill="#f5f4ef"/>
+<rect x="658" width="542" height="630" fill="url(#grid)"/>
+<g font-family="Arial, sans-serif" fill="#161922">
+  <text x="78" y="112" font-weight="bold" font-size="25" fill="#095945" letter-spacing="4">MKT.GETGROOVE.ME</text>
+  <text x="72" y="270" font-size="94" letter-spacing="-4" font-weight="bold">Modern SEO</text>
+  <text x="72" y="372" font-size="108" letter-spacing="-4" font-weight="bold" fill="#095945">Playbook</text>
+  <path stroke="#095945" stroke-width="5" d="M78 436h90"/>
+  <text x="76" y="502" font-size="34">Six layers from crawl to conversion</text>
+</g>
+<g transform="translate(916 182)">
+  <use href="#layer" y="270" fill="#dce8ff"/><use href="#layer" y="216" fill="#fbdce3"/>
+  <use href="#layer" y="162" fill="#fdeccb"/><use href="#layer" y="108" fill="#eff5c9"/>
+  <use href="#layer" y="54" fill="#d8f3e8"/><use href="#layer" fill="#095945"/>
+  <g transform="scale(1 .60) rotate(-12)" fill="none" stroke="#eff5c9" stroke-width="14">
+    <circle cx="-12" cy="-10" r="47"/><path d="M22 24l50 50" stroke-linecap="round"/>
+  </g>
+</g></svg>
